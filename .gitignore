@@ -1,0 +1,3 @@
+data/
+out/daily_*.csv
+__pycache__/
