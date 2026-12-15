@@ -92,6 +92,12 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
     st_apy = df["steth_apy"].to_numpy()
     aave = df["aave_apy"].to_numpy()
     fee, L, nf = cfg.fee_per_leg, cfg.leverage, cfg.notional_frac
+    f_perp = fee if cfg.perp_fee is None else cfg.perp_fee
+    f_in = fee if cfg.steth_entry_fee is None else cfg.steth_entry_fee
+    f_out = fee if cfg.steth_exit_fee is None else cfg.steth_exit_fee
+    # Lido queue wait per day: measured history if the data has it, else the fixed assumption
+    qwait = (np.ceil(df["queue_wait_days"].fillna(cfg.withdraw_queue_days)).astype(int).to_numpy()
+             if "queue_wait_days" in df.columns else np.full(len(df), cfg.withdraw_queue_days))
 
     b = Book(cash=cfg.initial_capital)
     rows, trades = [], []
@@ -103,7 +109,7 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
     def enter(i, reason):
         E = b.cash
         N = E * nf
-        cost = 2 * fee * N
+        cost = (f_in + f_perp) * N
         b.steth = N / (P[i] * peg[i])
         b.short = b.steth                      # stETH redeems 1:1 for ETH, so hedge by quantity
         b.margin = N / L
@@ -112,9 +118,9 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
         log(i, "ENTER", reason, N, cost)
         return cost
 
-    def close_all(i, reason, steth_px):
+    def close_all(i, reason, steth_px, sell_fee=None):
         proceeds = b.steth * steth_px
-        cost = fee * proceeds + fee * b.short * P[i]
+        cost = (f_out if sell_fee is None else sell_fee) * proceeds + f_perp * b.short * P[i]
         b.cash = proceeds + b.margin + b.buffer - cost
         log(i, "EXIT", reason, proceeds, cost)
         b.steth = b.short = b.margin = b.buffer = b.queue = 0.0
@@ -127,13 +133,13 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
         if cfg.resize_on_rebalance:
             E = b.steth * px + b.margin + b.buffer
             q = E * nf / px
-            cost = fee * abs(q - b.steth) * px + fee * abs(q - b.short) * P[i]
+            cost = (f_in if q > b.steth else f_out) * abs(q - b.steth) * px + f_perp * abs(q - b.short) * P[i]
             b.steth = b.short = q
             b.margin = q * P[i] / L
             b.buffer = E - q * px - b.margin - cost
         else:
             dq = b.steth - b.short                 # re-hedge the stETH added by rebases
-            cost = fee * abs(dq) * P[i]
+            cost = f_perp * abs(dq) * P[i]
             b.short = b.steth
             b.margin -= cost
             need = b.short * P[i] / L - b.margin
@@ -141,9 +147,9 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
                 b.buffer -= need
                 b.margin += need
             else:                                  # buffer short: forced to sell some stETH and cut the short by the same amount
-                x = (b.short * P[i] / L - b.margin - b.buffer) / (px * (1 - fee) + P[i] / L - fee * P[i])
+                x = (b.short * P[i] / L - b.margin - b.buffer) / (px * (1 - f_out) + P[i] / L - f_perp * P[i])
                 x = min(max(x, 0.0), b.steth)
-                c2 = fee * x * px + fee * x * P[i]
+                c2 = f_out * x * px + f_perp * x * P[i]
                 pool = b.margin + b.buffer + x * px - c2   # margin + buffer + stETH sale proceeds
                 b.steth -= x
                 b.short -= x
@@ -154,6 +160,12 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
             log(i, "REBALANCE", f"ETH {P[i] / b.p_ref - 1:+.1%} vs last rebalance", b.short * P[i], cost)
         b.p_ref = P[i]
         return cost, forced
+
+    def start_queue(i, reason):
+        b.queue, b.steth = b.steth, 0.0       # stETH enters the Lido queue (1:1 to ETH); the short stays open
+        b.release_i = i + int(qwait[i])
+        b.state = "EXITING"
+        log(i, "QUEUE", f"{reason}; Lido queue {int(qwait[i])} days", b.queue * P[i], 0.0)
 
     cum = dict(funding=0.0, staking=0.0, fees=0.0, idle=0.0)
     n_liq, forced_total = 0, 0.0
@@ -193,29 +205,39 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
             n_liq += 1
             action = "LIQUIDATED"
         elif b.state == "IN":
+            r2 = f"rule 2: 3d avg funding {sig['funding_ma'].iat[i]:.1%} < {cfg.funding_stop_ann:.0%}"
+            r1 = (f"rule 1: net carry {sig['carry_ma'].iat[i]:.2%} < benchmark {sig['bench_ma'].iat[i]:.2%} "
+                  f"for {cfg.exit_persist_days} days")
             if cfg.apply_rules and sig["exit_r3"].iat[i]:
-                b.queue, b.steth = b.steth, 0.0       # stETH enters the Lido queue (1:1 to ETH); the short stays open
-                b.release_i = i + cfg.withdraw_queue_days
-                b.state = "EXITING"
-                log(i, "QUEUE", f"rule 3: stETH discount {sig['discount'].iat[i]:.2%} > {cfg.depeg_exit:.0%}, entering Lido withdrawal queue",
-                    b.queue * P[i], 0.0)
+                start_queue(i, f"rule 3: stETH discount {sig['discount'].iat[i]:.2%} > {cfg.depeg_exit:.0%}")
                 action = "QUEUE"
-            elif cfg.apply_rules and sig["exit_r2"].iat[i]:
-                fee_usd += close_all(i, f"rule 2: 3d avg funding {sig['funding_ma'].iat[i]:.1%} < {cfg.funding_stop_ann:.0%}",
-                                     P[i] * peg[i])
-                action = "EXIT"
-            elif cfg.apply_rules and sig["exit_r1"].iat[i]:
-                fee_usd += close_all(i, f"rule 1: net carry {sig['carry_ma'].iat[i]:.2%} < benchmark {sig['bench_ma'].iat[i]:.2%} for {cfg.exit_persist_days} days",
-                                     P[i] * peg[i])
-                action = "EXIT"
+            elif cfg.apply_rules and (sig["exit_r2"].iat[i] or sig["exit_r1"].iat[i]):
+                reason = r2 if sig["exit_r2"].iat[i] else r1
+                if cfg.exit_via_queue:
+                    start_queue(i, reason)
+                    action = "QUEUE"
+                else:
+                    fee_usd += close_all(i, reason, P[i] * peg[i])
+                    action = "EXIT"
             elif abs(P[i] / b.p_ref - 1) >= cfg.rebalance_move:
                 c, forced = rebalance(i)
                 fee_usd += c
                 forced_total += forced
                 action = "REBALANCE"
+        elif b.state == "EXITING" and i < b.release_i and abs(P[i] / b.p_ref - 1) >= cfg.rebalance_move:
+            # waiting on the Lido queue: stETH is locked, so margin can only move to/from the buffer
+            need = b.short * P[i] / L - b.margin
+            move = min(need, b.buffer)
+            b.buffer -= move
+            b.margin += move
+            b.p_ref = P[i]
+            log(i, "REBALANCE", f"in queue: ETH moved, margin {'topped up' if move > 0 else 'returned'} via buffer",
+                b.short * P[i], 0.0)
+            action = "REBALANCE"
         elif b.state == "EXITING" and i >= b.release_i:
             b.steth, b.queue = b.queue, 0.0
-            fee_usd += close_all(i, "Lido withdrawal settled: sell ETH + close short", P[i])  # proceeds are ETH, sold at ETH price
+            # proceeds are ETH, sold spot at the ETH price (cost as the perp leg)
+            fee_usd += close_all(i, "Lido withdrawal settled: sell ETH + close short", P[i], sell_fee=f_perp)
             action = "EXIT"
         elif b.state == "OUT" and i >= warmup:
             if (not cfg.apply_rules) or sig["entry_ok"].iat[i]:

@@ -79,6 +79,29 @@ Benchmarks over the test window:
 | fees 5bps per leg                     | 0.81%                     | 6.61%         | -0.35%         |                   21 |                      0 |                  349,070 | 16.17%             | -1.22%           |
 | fees 20bps per leg                    | -2.24%                    | 3.56%         | -0.74%         |                   16 |                      0 |                  351,494 | 16.64%             | -6.72%           |
 
+## 5b. Scale: execution costs measured live (bps per side, median of snapshots)
+
+| 5 snapshots, 2026-12-15T22:34 → 2026-12-15T23:16 UTC   |   stETH notional ($M) |   Short as % of HL open interest |   Perp open: impact + 4.5 fee |   Perp close: impact + 4.5 fee |   stETH in: DEX buy vs 1:1 mint |   stETH out: DEX sell (aggregator) |   stETH out: Curve pool only |
+|:-------------------------------------------------------|----------------------:|---------------------------------:|------------------------------:|-------------------------------:|--------------------------------:|-----------------------------------:|-----------------------------:|
+| $1M capital                                            |                   0.6 |                             0.05 |                           6.5 |                            5.2 |                           -11.2 |                               13.7 |                         14.1 |
+| $10M capital                                           |                   5.6 |                             0.52 |                           9.9 |                            7.9 |                            -9.5 |                               16.5 |                         22.4 |
+| $20M capital                                           |                  11.2 |                             1.03 |                          16.8 |                           10.5 |                            -8.8 |                               19   |                         52.3 |
+| $50M capital                                           |                  28.1 |                             2.58 |                          28.4 |                           24.3 |                            -7.6 |                               88.7 |                       4445.6 |
+
+Backtest re-run with those costs (history window):
+
+| Scenario                                       | Ann. return   | Max drawdown   | Time in market   |   Exits (count) | Fees / capital   | Funding / capital   |
+|:-----------------------------------------------|:--------------|:---------------|:-----------------|----------------:|:-----------------|:--------------------|
+| $1M as modeled (10bps flat, DEX exits)         | 5.80%         | -0.35%         | 71.88%           |              11 | -2.42%           | 9.55%               |
+| $1M, measured costs, DEX exits                 | 6.20%         | -0.35%         | 71.88%           |              11 | -1.63%           | 9.59%               |
+| $1M, measured costs, all exits via Lido queue  | 6.18%         | -0.35%         | 77.72%           |              11 | -1.22%           | 9.59%               |
+| $10M, measured costs, DEX exits                | 5.90%         | -0.35%         | 71.88%           |              11 | -2.21%           | 9.56%               |
+| $10M, measured costs, all exits via Lido queue | 5.87%         | -0.35%         | 77.72%           |              11 | -1.84%           | 9.56%               |
+| $20M, measured costs, DEX exits                | 5.41%         | -0.38%         | 71.88%           |              11 | -3.19%           | 9.52%               |
+| $20M, measured costs, all exits via Lido queue | 5.25%         | -0.43%         | 77.72%           |              11 | -3.08%           | 9.51%               |
+| $50M, measured costs, DEX exits                | 2.64%         | -1.55%         | 71.88%           |              11 | -8.63%           | 9.27%               |
+| $50M, measured costs, all exits via Lido queue | 4.11%         | -0.80%         | 77.72%           |              11 | -5.34%           | 9.42%               |
+
 ## 6. Funding: Binance vs Hyperliquid (annualized)
 
 |              | Mean (ann.)   | Median   | Share of negative days   | Min 3d avg   | Max 3d avg   |   Daily correlation (Bin vs HL) |

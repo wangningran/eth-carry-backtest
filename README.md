@@ -28,6 +28,8 @@ Three windows are used:
 | `engine.py` | Daily replay: settle → signals → decide → book-keeping |
 | `report.py` | Metrics and tables |
 | `run.py` | Runs every scenario and writes the report |
+| `liquidity/` | Live cost-per-leg measurements, Lido queue history, depeg replay ([README](liquidity/README.md)) |
+| `SCALING.md` | Half-page note on taking the trade to $10M |
 
 ## Data sources (all free)
 

@@ -1,4 +1,6 @@
 """Strategy parameters. All ratios are decimals (0.15 = 15%); yields are annualized decimals."""
+from __future__ import annotations
+
 from dataclasses import dataclass, replace
 
 
@@ -18,6 +20,10 @@ class Config:
     # ---------- 4. Exit / re-entry rules ----------
     apply_rules: bool = True         # False = always hold (control case)
     fee_per_leg: float = 0.0010      # 10bps per leg per side (fees + slippage)
+    # optional per-leg overrides (None = fee_per_leg), e.g. from liquidity/measure.py at a given size
+    perp_fee: float | None = None        # perp open/close, and the spot ETH sale after a queue exit
+    steth_entry_fee: float | None = None  # ETH -> stETH (0 if minted 1:1 at Lido)
+    steth_exit_fee: float | None = None   # stETH -> ETH on a DEX, vs the stETH mark
     expected_hold_days: int = 180    # the signal amortizes one round trip over this many days
     carry_window: int = 7            # net carry uses a 7-day average
     exit_persist_days: int = 7       # rule 1: below benchmark for 7 days
@@ -26,6 +32,8 @@ class Config:
     depeg_no_add: float = 0.005      # rule 3: discount > 0.5% -> no new entries
     depeg_exit: float = 0.01         # rule 3: discount > 1% -> exit via the Lido withdrawal queue
     withdraw_queue_days: int = 5     # Lido queue wait (the short stays open as a hedge meanwhile)
+    exit_via_queue: bool = False     # True: rules 1-2 also exit through the Lido queue (no DEX sale of stETH);
+                                     # the short stays on until the ETH arrives
     reentry_spread: float = 0.01     # rule 4: net carry > benchmark + 1%
     reentry_persist_days: int = 3    # rule 4: for 3 days
 

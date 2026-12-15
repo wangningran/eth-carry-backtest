@@ -17,7 +17,9 @@ Windows:
 from __future__ import annotations
 
 import argparse
+import glob
 import itertools
+import json
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +46,44 @@ def run_window(df, cfg, start, end, lead=10):
     return daily, trades
 
 
+HL_TAKER_FEE_BPS = 4.5  # Hyperliquid base-tier taker fee
+
+
+def scale_tables(dh, base, warm, start):
+    """Median measured cost per leg at each capital size, and the backtest re-run with those costs."""
+    files = sorted(glob.glob(str(HERE / "liquidity" / "snapshot_*.json")))
+    if not files:
+        return None, None
+    snaps = [json.load(open(f)) for f in files]
+    rows = pd.DataFrame([dict(s, utc=snap["utc"]) for snap in snaps for s in snap["sizes"]])
+    med = rows.groupby("capital_usd").median(numeric_only=True)
+    costs = pd.DataFrame({
+        "stETH notional ($M)": (med["steth_notional_usd"] / 1e6).round(1),
+        "Short as % of HL open interest": (med["short_pct_of_hl_oi"] * 100).round(2),
+        "Perp open: impact + 4.5 fee": (med["perp_open_bps"] + HL_TAKER_FEE_BPS).round(1),
+        "Perp close: impact + 4.5 fee": (med["perp_close_bps"] + HL_TAKER_FEE_BPS).round(1),
+        "stETH in: DEX buy vs 1:1 mint": (-med["steth_buy_vs_mint_bps"]).round(1),
+        "stETH out: DEX sell (aggregator)": med["steth_sell_aggregator_bps"].round(1),
+        "stETH out: Curve pool only": med["steth_sell_curve_only_bps"].round(1),
+    })
+    costs.index = [f"${c / 1e6:.0f}M capital" for c in costs.index]
+    costs.index.name = f"{len(snaps)} snapshots, {snaps[0]['utc'][:16]} → {snaps[-1]['utc'][:16]} UTC"
+    res = []
+    daily, _ = engine.run(dh, base, warmup=warm)
+    res.append(report.metrics("$1M as modeled (10bps flat, DEX exits)", daily, dh, base, start))
+    for cap, m in med.iterrows():
+        perp = (max(m["perp_open_bps"], m["perp_close_bps"]) + HL_TAKER_FEE_BPS) / 1e4
+        for via_queue in (False, True):
+            cfg = base.with_(initial_capital=cap, perp_fee=perp, steth_entry_fee=0.0,
+                             steth_exit_fee=m["steth_sell_aggregator_bps"] / 1e4, exit_via_queue=via_queue)
+            daily, _ = engine.run(dh, cfg, warmup=warm)
+            label = f"${cap / 1e6:.0f}M, measured costs, {'all exits via Lido queue' if via_queue else 'DEX exits'}"
+            res.append(report.metrics(label, daily, dh, cfg, start))
+    res = pd.DataFrame(res).set_index("Scenario")[["Ann. return", "Max drawdown", "Time in market",
+                                                   "Exits (count)", "Fees / capital", "Funding / capital"]]
+    return costs, res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=730)
@@ -53,6 +93,8 @@ def main():
     a = ap.parse_args()
 
     df = data.synthetic(a.days + 30) if a.synthetic else data.load_all(a.days, HERE / "data", a.refresh)
+    if not a.synthetic:
+        df = data.attach_queue_history(df, HERE / "liquidity" / "lido_queue_history.csv")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -153,6 +195,9 @@ def main():
     # ---------- 5. Stress scenarios not seen in the sample (per $1 of capital, chosen structure) ----------
     stress = report.stress_table(base)
 
+    # ---------- 5b. Scale: re-run with execution costs measured live (liquidity/measure.py) ----------
+    scale_costs, scale_res = scale_tables(dh, base, warm, start)
+
     # ---------- 6. Today: chosen strategy run to the latest data ----------
     live, live_trades = engine.run(df, base, warmup=warm)
     live_trades.to_csv(out / "trades_live.csv", index=False)
@@ -185,6 +230,10 @@ def main():
         "\n## 3. Round trips (chosen strategy)\n", report.to_md(report.fmt(rt)),
         "\n## 4. Stress scenarios not in the sample (chosen structure, % of capital)\n", report.to_md(stress, index=False),
         "\n## 5. Cost and yield assumptions (chosen strategy)\n", report.to_md(report.fmt(other)),
+        "\n## 5b. Scale: execution costs measured live (bps per side, median of snapshots)\n",
+        report.to_md(scale_costs) if scale_costs is not None else "(no liquidity snapshots)",
+        "\nBacktest re-run with those costs (history window):\n",
+        report.to_md(report.fmt(scale_res)) if scale_res is not None else "",
         "\n## 6. Funding: Binance vs Hyperliquid (annualized)\n", report.to_md(report.fmt(fstats)),
         "\n## 7. Quarterly market regimes\n", report.to_md(report.fmt(qtab)),
         f"\n## 8. Leverage / buffer sensitivity ({venue}, with rules)\n", report.to_md(report.fmt(lev_buf)),

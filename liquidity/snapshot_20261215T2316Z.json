@@ -1,0 +1,75 @@
+{
+  "utc": "2026-12-15T23:16:43+00:00",
+  "eth_mid": 1396.75,
+  "hl_open_interest_usd": 1089281624.88275,
+  "hl_volume_24h_usd": 923574510.99897,
+  "hl_margin_tiers": [
+    {
+      "lowerBound": "0.0",
+      "maxLeverage": 25
+    },
+    {
+      "lowerBound": "100000000.0",
+      "maxLeverage": 15
+    }
+  ],
+  "steth_sell_1_unit_bps": 13.243437707685102,
+  "lido": {
+    "queue_unfinalized_steth": 319125.0665673737,
+    "buffered_eth": 781.129748276612,
+    "stake_limit_eth": 150000.0,
+    "lido_estimate_finalization_at": "2026-12-26T12:30:23.484Z",
+    "lido_estimate_days": 10.551134259259259,
+    "lido_estimate_type": "validatorBalances"
+  },
+  "sizes": [
+    {
+      "capital_usd": 1000000.0,
+      "steth_notional_usd": 562500.0,
+      "short_pct_of_hl_oi": 0.0005163953812775896,
+      "short_pct_of_hl_24h_volume": 0.0006090466911993712,
+      "perp_open_bps": 2.069637620218945,
+      "perp_close_bps": 0.3579738679082567,
+      "perp_book_note": "full book",
+      "steth_buy_vs_mint_bps": 11.251709379060948,
+      "steth_sell_aggregator_bps": 13.661138946885476,
+      "steth_sell_curve_only_bps": 14.063165989636195
+    },
+    {
+      "capital_usd": 10000000.0,
+      "steth_notional_usd": 5625000.0,
+      "short_pct_of_hl_oi": 0.005163953812775896,
+      "short_pct_of_hl_24h_volume": 0.006090466911993712,
+      "perp_open_bps": 5.778357628312136,
+      "perp_close_bps": 2.685180905983575,
+      "perp_book_note": "full book",
+      "steth_buy_vs_mint_bps": 9.470729981271298,
+      "steth_sell_aggregator_bps": 16.46853981460028,
+      "steth_sell_curve_only_bps": 22.393276232782753
+    },
+    {
+      "capital_usd": 20000000.0,
+      "steth_notional_usd": 11250000.0,
+      "short_pct_of_hl_oi": 0.010327907625551792,
+      "short_pct_of_hl_24h_volume": 0.012180933823987425,
+      "perp_open_bps": 12.901564202894011,
+      "perp_close_bps": 5.565192683969489,
+      "perp_book_note": "4-sig-fig buckets, upper bound",
+      "steth_buy_vs_mint_bps": 8.811984820504826,
+      "steth_sell_aggregator_bps": 19.060356110126577,
+      "steth_sell_curve_only_bps": 52.61944011925035
+    },
+    {
+      "capital_usd": 50000000.0,
+      "steth_notional_usd": 28125000.0,
+      "short_pct_of_hl_oi": 0.025819769063879477,
+      "short_pct_of_hl_24h_volume": 0.030452334559968562,
+      "perp_open_bps": 23.896580976434656,
+      "perp_close_bps": 19.55175236104223,
+      "perp_book_note": "4-sig-fig buckets, upper bound",
+      "steth_buy_vs_mint_bps": 7.570788472419654,
+      "steth_sell_aggregator_bps": 90.55331825663538,
+      "steth_sell_curve_only_bps": 4460.2060389998
+    }
+  ]
+}

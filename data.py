@@ -306,6 +306,23 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def attach_queue_history(df: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """Add the measured Lido withdrawal wait (liquidity/lido_queue_history.py) as `queue_wait_days`.
+    Days after the last fully observed request keep NaN; the engine then uses the fixed assumption."""
+    if not path.exists():
+        print(f"  no {path.name}; Lido queue wait stays at the fixed assumption")
+        return df
+    q = pd.read_csv(path, parse_dates=["time"])
+    q["date"] = q["time"].dt.normalize()
+    q = q.groupby("date").last()
+    df = df.copy()
+    df["queue_wait_days"] = q["wait_days"].reindex(df.index)
+    df["queue_unfinalized_steth"] = q["unfinalized_steth"].reindex(df.index)
+    print(f"  Lido queue history: {df['queue_wait_days'].notna().sum()} days, "
+          f"median wait {df['queue_wait_days'].median():.1f}d, max {df['queue_wait_days'].max():.1f}d")
+    return df
+
+
 def drop_bad_ticks(p: pd.Series, jump: float = 0.01, back: float = 0.003) -> pd.Series:
     """Remove one-day spikes: a move of more than `jump` that is undone the next day (within `back`).
     These are bad quotes in the price feed, not real moves; the day is replaced by interpolation."""

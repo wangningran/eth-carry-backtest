@@ -33,7 +33,8 @@ def metrics(name: str, daily: pd.DataFrame, df: pd.DataFrame, cfg: Config, start
         "Max drawdown": dd.min(),
         "Time in market": (d["state"] != "OUT").mean(),
         "Entries (count)": int((acts == "ENTER").sum()),
-        "Exits (count)": int(acts.isin(["EXIT", "QUEUE", "LIQUIDATED"]).sum()),
+        # an exit starts when the position leaves IN (a queue exit logs QUEUE, then EXIT when the ETH arrives)
+        "Exits (count)": int((acts.isin(["EXIT", "QUEUE", "LIQUIDATED"]) & (d["state"].shift() == "IN")).sum()),
         "Rebalances (count)": int((acts == "REBALANCE").sum()),
         "Liquidations (count)": int((acts == "LIQUIDATED").sum()),
         "Forced stETH sales ($)": daily.attrs.get("forced_sales_usd", 0.0),
