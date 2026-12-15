@@ -1,6 +1,6 @@
 # ETH Delta-Neutral Carry: Backtest Report
 
-**History:** 2024-11-25 → 2026-11-30 (24 months, daily) · **Live data to:** 2026-12-14 · **Code and full tables:** this repository (`python run.py`, [`out/summary.md`](out/summary.md))
+**History:** 2024-11-25 → 2026-11-30 (24 months, daily) · **Live data to:** 2026-12-14 · **PDF:** [`REPORT.pdf`](REPORT.pdf) · **Code and full tables:** this repository (`python run.py`, [`out/summary.md`](out/summary.md))
 
 ## 1. Summary
 

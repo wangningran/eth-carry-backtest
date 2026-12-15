@@ -11,7 +11,7 @@ python run.py --refresh    # re-fetch data
 python run.py --synthetic  # synthetic data, only to check that the code runs
 ```
 
-The write-up is [`REPORT.md`](REPORT.md). Results go to `out/`: `summary.md` (all tables), `summary.csv`, `walk_forward.csv`, `today.csv`, `equity.png`, and `daily_*.csv` / `trades_*.csv` per scenario (daily files are not committed).
+The write-up is [`REPORT.md`](REPORT.md) (PDF: [`REPORT.pdf`](REPORT.pdf)). Results go to `out/`: `summary.md` (all tables), `summary.csv`, `walk_forward.csv`, `today.csv`, `equity.png`, and `daily_*.csv` / `trades_*.csv` per scenario (daily files are not committed).
 
 Three windows are used:
 
