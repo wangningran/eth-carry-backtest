@@ -11,7 +11,13 @@ python run.py --refresh    # re-fetch data
 python run.py --synthetic  # synthetic data, only to check that the code runs
 ```
 
-Results go to `out/`: `summary.md` (tables for the report), `summary.csv`, `equity.png`, and `daily_*.csv` / `trades_*.csv` per scenario.
+The write-up is [`REPORT.md`](REPORT.md). Results go to `out/`: `summary.md` (all tables), `summary.csv`, `walk_forward.csv`, `today.csv`, `equity.png`, and `daily_*.csv` / `trades_*.csv` per scenario (daily files are not committed).
+
+Three windows are used:
+
+- **History:** all venues compared on the same days, up to the last day Binance funding is available.
+- **Live:** the chosen strategy run to the latest data, for today's signal.
+- **Walk-forward:** parameters chosen on the first 12 months, then tested unchanged on the rest.
 
 ## Files
 
@@ -27,11 +33,11 @@ Results go to `out/`: `summary.md` (tables for the report), `summary.csv`, `equi
 
 | Data | Source |
 | --- | --- |
-| ETH daily candles (close + high) | Binance `fapi/v1/klines`, ETHUSDT perp |
-| Binance funding (every 8h) | Binance `fapi/v1/fundingRate`; falls back to data.binance.vision if geo-blocked |
+| ETH daily candles (close + high) | Hyperliquid `candleSnapshot`, ETH perp |
+| Binance funding (every 8h, venue comparison only) | Binance `fapi/v1/fundingRate`; falls back to data.binance.vision if geo-blocked |
 | Hyperliquid funding (hourly) | `api.hyperliquid.xyz/info`, `fundingHistory` |
 | stETH APY, Aave v3 USDC, sUSDe | DefiLlama yields (pools found by project name, with fallback IDs) |
-| stETH/ETH | DefiLlama coins: stETH USD price ÷ ETH USD price |
+| stETH/ETH, sUSDe price | DefiLlama coins (stETH/ETH = stETH USD ÷ ETH USD); one-day bad ticks are removed |
 
 Funding from both venues is summed per day, then × 365 to annualize.
 
@@ -52,7 +58,7 @@ Funding from both venues is summed per day, then × 365 to annualize.
 
 ## Known simplifications
 
-- Both venues use the Binance price; the cross-venue price spread is ignored.
+- Both venues use the Hyperliquid price; the cross-venue price spread is ignored.
 - Margin is modeled as one pool (in split runs both venues scale together, so the result is the same).
 - No gas, withdrawal fees or transfer time between venues.
 - The sUSDe benchmark compounds DefiLlama's published APY, not the secondary-market price.

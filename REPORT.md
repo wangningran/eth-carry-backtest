@@ -1,32 +1,48 @@
 # ETH Delta-Neutral Carry: Backtest Report
 
-**Period:** 2024-11-25 → 2026-11-30 (24 months, daily) · **Code:** this folder (`python run.py`) · **Full tables:** [`out/summary.md`](out/summary.md)
+**History:** 2024-11-25 → 2026-11-30 (24 months, daily) · **Live data to:** 2026-12-14 · **Code and full tables:** this repository (`python run.py`, [`out/summary.md`](out/summary.md))
 
 ## 1. Summary
 
-A long stETH / short ETH-perp carry trade on Hyperliquid, at 3x leverage with a 25% stablecoin buffer and four exit/re-entry rules, returned **5.80% a year after fees** with a **maximum drawdown of −0.35%**.
+**Today (2026-12-14) the rules say: stay in the trade, but the edge is thin.** Net carry is 3.54% a year against 3.24% on Aave, a margin of about 0.3 points. The position re-entered on 2026-12-02.
 
-- It beat the primary benchmark, Aave v3 USDC (4.30%), by 1.5 points a year.
-- It matched the secondary benchmark, sUSDe held at its real market price (5.83%), with a much smaller drawdown (−0.35% vs −2.25%).
-- There were no liquidations. The lowest margin ratio was 16%.
+**Over two years, the strategy matched sUSDe and beat Aave by about 1.5 points.** Long stETH / short ETH perp on Hyperliquid, at 3x leverage with a 25% buffer, returned 5.80% a year after fees. Aave v3 USDC returned 4.30% and sUSDe, held at its real price, 5.83%.
 
-**Where the short sits matters more than anything else.** Hyperliquid funding averaged 8.5% a year against 4.2% on Binance. On Binance alone the same strategy earned 3.2%, below Aave.
+**The edge comes from the venue, and it is concentrated.** Hyperliquid funding averaged 8.5% a year against 4.2% on Binance. Splitting the short 50/50 would have returned 4.47%, so keeping it all on Hyperliquid earned about 1.3 points a year more in exchange for single-venue counterparty risk. We chose Hyperliquid and treat that risk as the main one.
 
-**Why build it yourself instead of buying sUSDe:** the return is the same. What you get is control: explicit exit rules, no 7-day unstaking cooldown, and visibility into every position. The cost is running it.
+**It held up out of sample, with lower returns.** Parameters fixed on the first 12 months returned 4.53% a year over the next 12, against 3.49% for Aave and 4.40% for sUSDe. The exit rules added 0.7 points a year over always holding in that period.
 
-## 2. Strategy
+**The backtest understates risk.** The −0.35% drawdown comes from a sample with no exchange failure and no stETH depeg: the largest stETH discount was 0.63%. A Hyperliquid failure would cost about 19% of capital (section 8).
+
+**Why run it ourselves instead of buying sUSDe:** the return is about the same. Running it ourselves gives explicit exit rules, no dependence on a single issuer, no 7-day unstaking cooldown, and full visibility of positions. The costs are operations and fees: at 20bps per leg instead of 10bps, the return falls to 3.56%, below Aave.
+
+## 2. Today's signal
+
+| Date | Funding 3d avg | Net carry 7d avg | Aave 7d avg | stETH discount | State |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-10 | 3.43% | 4.63% | 3.21% | 0.06% | in |
+| 2026-12-11 | 2.47% | 4.29% | 3.22% | −0.02% | in |
+| 2026-12-12 | 4.77% | 3.66% | 3.27% | 0.10% | in |
+| 2026-12-13 | 6.09% | 3.46% | 3.25% | 0.15% | in |
+| 2026-12-14 | 5.60% | 3.54% | 3.24% | 0.03% | in |
+
+- **No exit rule is close to firing.** Funding is well above the −5% stop, and stETH is at par.
+- **But net carry is falling toward Aave.** If it stays below Aave for 7 days, rule 1 closes the trade. A fresh entry today would not qualify: it needs 4.24% for 3 days.
+- **What I would run today:** keep the position, check rule 1 daily, and expect an exit if Hyperliquid funding stays near 5%.
+
+## 3. Strategy
 
 | Component | Setting |
 | --- | --- |
 | Yield leg | Long stETH (Lido staking yield, ~2.2–3.1% over the period) |
 | Hedge leg | Short ETH perpetual on **Hyperliquid**, sized 1:1 to the stETH quantity |
-| Leverage | **3x** on the short: margin = 1/3 of notional (liquidation ≈ +30% ETH move) |
-| Buffer | **25%** of capital in stablecoins, to top up margin without selling stETH |
+| Leverage | **3x** on the short: margin = 1/3 of notional (liquidation at about +33% ETH intraday) |
+| Buffer | **25%** of capital in stablecoins, to top up margin without selling stETH. Earns nothing in the backtest |
 | Capital split | stETH 56.25% · perp margin 18.75% · buffer 25% |
-| Rebalancing | When ETH moves **±15%** from the last rebalance: re-hedge to the stETH quantity; top margin back up to 1/3 of notional from the buffer (ETH up) or return the excess to the buffer (ETH down) |
+| Rebalancing | When ETH moves **±15%** from the last rebalance: re-hedge to the stETH quantity and reset margin to 1/3 of notional, using the buffer |
 | Costs | 10bps per leg per side (fees + slippage), so 40bps for a full round trip |
 
-**Exit and re-entry rules** (both legs are always closed together; closing only the short would leave a naked long ETH position):
+**Exit and re-entry rules.** Both legs are always closed together; closing only the short would leave a naked long ETH position.
 
 | # | Rule | Trigger |
 | --- | --- | --- |
@@ -40,23 +56,24 @@ A long stETH / short ETH-perp carry trade on Hyperliquid, at 3x leverage with a 
 - **PT (Pendle principal tokens):** switch from floating stETH yield to PT only when the PT implied rate beats the floating rate by more than 30bps. Today the spread is about 20bps, so we keep the floating yield.
 - **Capital efficiency:** large players such as Ethena post spot collateral directly as margin through off-exchange custody, which gets capital efficiency close to 1x. Retail traders and small funds usually cannot, so this backtest uses the conservative structure: separate margin plus a buffer.
 
-## 3. Data and method
+## 4. Data and method
 
 | Data | Source |
 | --- | --- |
 | ETH price (daily close and high) | Hyperliquid ETH perp candles |
 | Hyperliquid funding (hourly) | Hyperliquid API |
-| Binance funding (8-hourly, comparison only) | data.binance.vision archives |
+| Binance funding (8-hourly, venue comparison only) | data.binance.vision archives (ends 2026-11-30) |
 | stETH APY, Aave v3 USDC APY | DefiLlama yields |
 | stETH/ETH ratio, sUSDe price | DefiLlama coin prices |
 
 - Funding is summed per day and multiplied by 365 to annualize, so both venues are on the same basis.
 - **No look-ahead:** each day, the positions held overnight are settled first using that day's data; only then are signals computed and trades placed, at that day's close.
 - Liquidation is checked against each day's ETH high.
-- Capital sits in Aave USDC while the strategy is flat.
+- **Idle capital:** while the strategy is flat, capital sits in Aave USDC. While it is in position, neither the buffer nor the perp margin earns interest (Hyperliquid pays none on margin).
+- **Data cleaning:** one bad sUSDe quote on 2026-02-02 (−2.1%, reversed the next day) was removed and interpolated.
 - Results are for $1M starting capital; all figures are after costs.
 
-## 4. Results
+## 5. Results (history window)
 
 ![Equity curves](out/equity.png)
 
@@ -65,11 +82,12 @@ A long stETH / short ETH-perp carry trade on Hyperliquid, at 3x leverage with a 
 | **Hyperliquid, with exit rules (chosen)** | **5.80%** | −0.35% | 1.48 | 72% |
 | Hyperliquid, always hold | 5.40% | −0.30% | 1.38 | 100% |
 | 50/50 split, with exit rules | 4.47% | −0.36% | 0.20 | 51% |
-| 50/50 split, always hold | 4.31% | −0.28% | 0.02 | 100% |
 | Binance, with exit rules | 3.23% | −0.35% | −1.55 | 27% |
 | Binance, always hold | 3.23% | −0.26% | −1.41 | 100% |
 | *Aave v3 USDC* | *4.30%* | | | |
-| *sUSDe (real price)* | *5.83%* | *−2.25%* | | |
+| *sUSDe (real price)* | *5.83%* | *−0.53%* | | |
+
+The two Binance rows match by coincidence: the version with rules was in the market for 202 days and the always-hold version for 736, and they ended $108 apart.
 
 **Where the chosen strategy's return came from** (share of starting capital, over two years):
 
@@ -77,47 +95,80 @@ A long stETH / short ETH-perp carry trade on Hyperliquid, at 3x leverage with a 
 | --- | --- | --- | --- | --- | --- |
 | +9.55% | +2.34% | +2.35% | −2.42% | +0.20% | **+12.03%** |
 
-Price and basis net to almost zero, which confirms that the hedge worked.
+Price and basis net to almost zero, which confirms that the hedge worked. Fees cost about 1.2 points a year.
 
-## 5. Findings
+## 6. Out-of-sample test
 
-**1. Venue choice drives returns.** Hyperliquid funding was higher on average (8.47% vs 4.19%) and had fewer negative days (15% vs 18%). The two venues' daily funding is only 0.67 correlated, so they are not interchangeable. The 4.3-point gap is compensation for taking on single-venue counterparty risk on Hyperliquid (see Risks).
+Several choices in this report (venue, rebalance threshold) were made after seeing the full sample. To check how much that flatters the result, I re-ran the choice on the first 12 months only and tested it unchanged on the next 12.
 
-**2. The exit rules add value on Hyperliquid, mainly through the funding stop.** With the rules the strategy earned 0.4 points a year more than holding throughout. Of the 11 exits, 6 came from rule 1 and 5 from rule 2. The largest funding stop was 2026-04-16, when 3-day average funding hit −12.1%. On a 50/50 split the rules barely help, because averaging the two venues smooths funding and the stop rarely fires.
+- **Grid:** 54 configurations (3 venues × leverage 2/3/5x × rebalance ±10/15/20% × rules on/off), with the buffer fixed at 25%. The buffer was set by risk preference, not by return.
+- **Selection rule, fixed in advance:** highest in-sample annual return with no in-sample liquidation.
 
-**3. The depeg rule never triggered.** The largest stETH discount in the period was 0.63% (April 2026), below the 1% exit line. The rule is insurance for a June-2022-style event and did not cost anything here.
-
-**4. 3x is the right leverage.** 3x had no liquidations. 5x showed higher headline returns but 2–3 liquidations and drawdowns of −1.2% to −1.4%, which defeats the purpose of a market-neutral strategy.
-
-**5. A 25% buffer trades a little return for fewer forced stETH sales.** ETH rallied about 70% in both 2025Q3 and 2026Q3. With a 15% buffer, the strategy would have had to sell $586k of stETH to fund margin; with 25% this fell to $347k. The cost is 0.6 points a year (6.39% → 5.80%), because less capital is working in stETH.
-
-**6. A ±15% rebalance threshold is the best choice.**
-
-| Threshold | Ann. return | Rebalances | Forced stETH sales | Lowest margin ratio |
+| Configuration | In-sample (2024-11 → 2025-11) | Out-of-sample (2025-11 → 2026-11) | OOS rank (of 54) | OOS liquidations |
 | --- | --- | --- | --- | --- |
-| ±10% | 5.72% | 35 | $405k | 22.2% |
-| **±15%** | **5.80%** | **19** | **$347k** | 16.2% |
-| ±20% | 5.76% | 8 | $406k | 11.8% |
+| Hyperliquid, 5x, ±15%, rules (mechanical pick) | 8.41% | 6.82% | 1 | 2 |
+| **Hyperliquid, 3x, ±15%, rules (chosen)** | 7.41% | **4.53%** | 7 | 0 |
+| Hyperliquid, 3x, ±15%, always hold | 7.77% | 3.80% | 16 | 0 |
+| 50/50 split, 3x, ±15%, rules | 4.97% | 3.92% | 11 | 0 |
+| *Aave v3 USDC* | | *3.49%* | | |
+| *sUSDe (real price)* | | *4.40%* | | |
 
-±10% rebalances too often. ±20% lets margin run down before each top-up, which needs bigger top-ups and brings the position closer to liquidation.
+- **The chosen strategy kept its lead, at a lower level.** Returns fell from 7.4% to 4.5% as funding fell, but it still beat both benchmarks out of sample.
+- **The exit rules held up.** They added 0.7 points a year out of sample, versus 0.4 over the full period.
+- **Hyperliquid beat the 50/50 split out of sample too**, by 0.6 points.
+- **The mechanical pick is 5x, and I don't use it.** It had the best out-of-sample return but was liquidated twice. A liquidation leaves the position as a naked long ETH. ETH rallied afterwards in this sample, so it paid off here, but that is directional luck, not carry.
 
-**7. Market backdrop.** The period covered sharp moves in both directions (ETH −46% in 2025Q1, +72% in 2025Q3, −38% in 2026Q4) and a wide range of funding (Hyperliquid quarterly averages from 3.6% to 32%). That is a reasonable stress test for a two-year window.
+## 7. Findings
 
-## 6. Risks
+**1. Venue choice drives returns.** Hyperliquid funding was higher on average (8.47% vs 4.19%) and had fewer negative days (15% vs 18%). Daily funding on the two venues is only 0.67 correlated.
 
-- **Venue concentration:** the whole short sits on Hyperliquid. An exchange failure, oracle problem or forced deleveraging there would break the hedge. Ethena spreads its shorts across several venues for this reason.
-- **Funding regime:** returns depend on funding staying positive. Funding averaged only 3.6–4.2% a year on Hyperliquid in 2026Q1–Q2, close to Aave.
-- **stETH liquidity:** the depeg rule assumes the Lido withdrawal queue clears in about 5 days. In a large stress event it can take longer.
+**2. The exit rules add a little, mainly through the funding stop.** Of the 11 exits, 6 came from rule 1 and 5 from rule 2; the largest stop was on 2026-04-16, at −12.1% 3-day funding. The median holding period was 34 days, but 3 of the 11 round trips lasted under 15 days, at about $2,200 in fees each. On Binance, where carry sat close to the Aave hurdle, the rules flipped in and out too often (5 of 10 round trips under 15 days) and earned nothing net of fees.
+
+**3. The depeg rule never triggered.** The largest stETH discount was 0.63% (April 2026), below the 1% exit line.
+
+**4. 3x is the right leverage.** 3x had no liquidations. 5x showed higher returns but was liquidated 2–3 times over the full period, and the 5x configuration picked in-sample was liquidated twice out of sample.
+
+**5. The 25% buffer trades a little return for fewer forced stETH sales.** ETH rose about 70% in both 2025Q3 and 2026Q3. With a 15% buffer, the strategy would have sold $586k of stETH to fund margin; with 25%, $347k. The cost is about 0.6 points a year.
+
+**6. The rebalance threshold barely matters.** ±10%, ±15% and ±20% returned 5.72%, 5.80% and 5.76%. Treat the differences as noise. ±15% had the fewest forced stETH sales, which is why it was kept.
+
+## 8. Risks and stress scenarios
+
+The backtest's −0.35% drawdown and 1.48 Sharpe come from a sample without a tail event. These shocks did not happen in the sample. Figures are for the chosen structure, as a share of capital:
+
+| Scenario | Immediate P&L | What happens next |
+| --- | --- | --- |
+| stETH at a 5% discount (June 2022 reached ~5–7%) | −2.8% | Rule 3 sends stETH to the Lido queue at par; the loss is not realized if Lido honours withdrawals |
+| stETH at a 10% discount | −5.6% | Same; realized only if forced to sell before the queue clears |
+| Hyperliquid fails or freezes withdrawals | −18.8% | Margin is lost and the 56% stETH long is unhedged until re-shorted elsewhere |
+| ETH +33% intraday, before the buffer can top up margin | about 0% | The short is liquidated; stETH gains offset the lost margin, but the position becomes a naked long |
+| Funding at −50% annualized for 3 days before rule 2 fires | −0.2% | Rule 2 closes both legs |
+
+- **Venue concentration** is the main risk. Ethena spreads its shorts across several venues for this reason; the 50/50 split costs about 1.3 points a year and halves this exposure.
+- **Funding regime:** returns depend on funding staying positive. Hyperliquid funding averaged only 3.6–4.2% a year in 2026Q1–Q2, close to Aave.
+- **stETH liquidity:** the depeg rule assumes the Lido withdrawal queue clears in about 5 days; in a large stress event it can take longer.
 - **Smart contract risk:** Lido and, while flat, Aave.
 
-## 7. Limitations
+## 9. Costs and yield assumptions
 
-- The sample is 24 months, a single market cycle.
-- Gas, withdrawal fees and transfer time between venues are not modeled.
-- The data ends on 2026-11-30, because Binance funding (used only for the venue comparison) is available from monthly archives only.
-- The sUSDe price has a one-day drop on 2026-02-02 (−2.1%, recovered the next day), most likely a bad quote in the data. It accounts for sUSDe's −2.25% drawdown but does not change its total return.
+| Assumption | Ann. return | Change |
+| --- | --- | --- |
+| As modeled: 10bps per leg, buffer earns nothing | 5.80% | |
+| Fees 5bps per leg | 6.61% | +0.81 |
+| Fees 20bps per leg | 3.56% | −2.24 |
+| Buffer kept in Aave while in position | 6.97% | +1.17 |
+
+- **Fees are the biggest controllable cost.** The strategy only beats Aave if execution costs stay near 10bps per leg.
+- **Not modeled:** gas, withdrawal fees, and transfers between Hyperliquid and Ethereum. These lower the real return further.
+- **Possible upside:** keeping the buffer in Aave would add about 1.2 points a year, at the cost of a withdrawal step before each margin top-up.
+
+## 10. Limitations
+
+- The sample is 24 months, a single market cycle. The out-of-sample half is only 12 months.
+- The venue comparison stops on 2026-11-30, when the Binance funding archive ends. The chosen strategy and today's signal use data to 2026-12-14.
 - Fees are a flat 10bps per leg; actual costs depend on account tier and trade size.
+- Liquidations are modeled as losing the full margin, at the day's high; exchange penalty and auto-deleveraging rules are not modeled.
 
-## 8. Final parameters
+## 11. Final parameters
 
-Short on Hyperliquid · 3x leverage · 25% buffer · rebalance at ±15% · exit rules 1–3 and re-entry rule 4 as above · 10bps per leg. These are the defaults in [`config.py`](config.py).
+Short on Hyperliquid · 3x leverage · 25% buffer · rebalance at ±15% · exit rules 1–3 and re-entry rule 4 · 10bps per leg. These are the defaults in [`config.py`](config.py).

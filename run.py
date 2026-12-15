@@ -1,18 +1,26 @@
 """ETH delta-neutral carry backtest: long stETH + short ETH perp on Hyperliquid (3x, 25% buffer).
 
 Usage:
-    python run.py                 # fetch the last 24 months of real data (cached to data/ on first run)
+    python run.py                 # fetch the last 24 months of data (cached to data/ on first run)
     python run.py --refresh       # re-fetch data
     python run.py --synthetic     # run on synthetic data to check the code (results are meaningless)
-    python run.py --days 365      # change the backtest length
 
-Output in out/: summary.md (report tables), summary.csv, trades_*.csv, daily_*.csv, equity.png
+Output in out/: summary.md (all tables), summary.csv, walk_forward.csv, today.csv, trades_*.csv,
+daily_*.csv, equity.png
+
+Windows:
+    history   from the first signal date to the last day Binance funding is available, so every
+              venue is compared on the same days
+    live      the chosen strategy run on to the latest data, for today's signal
+    walk-forward  parameters chosen on the first 12 months, then tested unchanged on the rest
 """
 from __future__ import annotations
 
 import argparse
+import itertools
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 import data
@@ -22,9 +30,18 @@ from config import Config
 
 HERE = Path(__file__).parent
 
-VENUES = {"Hyperliquid only": 0.0, "Binance only": 1.0, "50/50 split": 0.5}
+VENUES = {"Hyperliquid only": 0.0, "50/50 split": 0.5, "Binance only": 1.0}
+TAG = {0.0: "hl", 0.5: "split", 1.0: "bin"}
 SENS_COLS = ["Scenario", "Ann. return", "Max drawdown", "Rebalances (count)", "Liquidations (count)",
              "Forced stETH sales ($)", "Min margin ratio"]
+
+
+def run_window(df, cfg, start, end, lead=10):
+    """Run a strategy that starts flat on `start` (with `lead` days of data before it to warm up signals)."""
+    i0 = max(df.index.get_loc(start) - lead, 0)
+    d = df.loc[df.index[i0]:end]
+    daily, trades = engine.run(d, cfg, warmup=df.index.get_loc(start) - i0)
+    return daily, trades
 
 
 def main():
@@ -40,77 +57,139 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     base = Config()
+    venue = next(k for k, v in VENUES.items() if v == base.w_binance)
     warm = base.carry_window + base.reentry_persist_days
-    start = df.index[warm]  # every scenario and benchmark starts on the same day
+    start = df.index[warm]
+    hist_end = df["fund_bin"].last_valid_index()
+    dh = df.loc[:hist_end]
 
-    # ---------- Main table: 3 venue setups × with rules / always hold ----------
-    rows, curves = [], {}
+    # ---------- 1. History: venues × with rules / always hold ----------
+    rows, curves, chosen_daily, chosen_trades = [], {}, None, None
     for vname, w in VENUES.items():
         for rules in (True, False):
             cfg = base.with_(w_binance=w, apply_rules=rules)
             name = f"{vname} | {'with exit rules' if rules else 'always hold'}"
-            daily, trades = engine.run(df, cfg, warmup=warm)
-            rows.append(report.metrics(name, daily, df, cfg, start))
+            daily, trades = engine.run(dh, cfg, warmup=warm)
+            rows.append(report.metrics(name, daily, dh, cfg, start))
             curves[name] = daily["equity"].loc[start:]
-            tag = f"{'bin' if w == 1 else 'hl' if w == 0 else 'split'}_{'rules' if rules else 'hold'}"
+            tag = f"{TAG[w]}_{'rules' if rules else 'hold'}"
             daily.to_csv(out / f"daily_{tag}.csv")
-            if len(trades):
-                trades.to_csv(out / f"trades_{tag}.csv", index=False)
-
-    rows.append(report.benchmark_row("Benchmark: Aave v3 USDC", df["aave_apy"], start))
-    rows.append(report.price_benchmark_row("Secondary benchmark: sUSDe (real price)", df["susde_price"], start))
-    rows.append(report.benchmark_row("sUSDe (published APY, for reference)", df["susde_apy"], start))
+            trades.to_csv(out / f"trades_{tag}.csv", index=False)
+            if w == base.w_binance and rules:
+                chosen_daily, chosen_trades = daily, trades
+    rows.append(report.benchmark_row("Benchmark: Aave v3 USDC", dh["aave_apy"], start))
+    rows.append(report.price_benchmark_row("Benchmark: sUSDe (real price)", dh["susde_price"], start))
     summary = pd.DataFrame(rows).set_index("Scenario")
     summary.to_csv(out / "summary.csv")
 
-    # ---------- Sensitivity: leverage × buffer (default venue, with rules) ----------
-    sens = []
-    variants = [(f"{lev:.0f}x / {buf:.0%} buffer", base.with_(leverage=lev, buffer_pct=buf))
-                for lev in (2.0, 3.0, 5.0) for buf in (0.10, 0.15, 0.25)]
-    variants.append((f"3x / {base.buffer_pct:.0%} buffer / resize to target on rebalance",
-                     base.with_(resize_on_rebalance=True)))
-    for label, cfg in variants:
-        daily, _ = engine.run(df, cfg, warmup=warm)
-        m = report.metrics(label, daily, df, cfg, start)
-        sens.append({k: m[k] for k in SENS_COLS} | {"Notional / capital": cfg.notional_frac})
-    sens = pd.DataFrame(sens).set_index("Scenario")
+    # ---------- 2. Sensitivities (chosen venue, with rules) ----------
+    def sens_table(variants, extra=None):
+        t = []
+        for label, cfg in variants:
+            daily, _ = engine.run(dh, cfg, warmup=warm)
+            m = report.metrics(label, daily, dh, cfg, start)
+            row = {k: m[k] for k in SENS_COLS}
+            for k in extra or []:
+                row[k] = m[k] if k in m else getattr(cfg, k)
+            t.append(row)
+        return pd.DataFrame(t).set_index("Scenario")
 
-    # ---------- Sensitivity: rebalance threshold (default structure) ----------
-    thr = []
-    for move in (0.10, 0.15, 0.20):
-        cfg = base.with_(rebalance_move=move)
-        daily, _ = engine.run(df, cfg, warmup=warm)
-        m = report.metrics(f"rebalance at ±{move:.0%}", daily, df, cfg, start)
-        thr.append({k: m[k] for k in SENS_COLS} | {"Fees / capital": m["Fees / capital"]})
-    thr = pd.DataFrame(thr).set_index("Scenario")
+    lev_buf = sens_table([(f"{l:.0f}x / {b:.0%} buffer", base.with_(leverage=l, buffer_pct=b))
+                          for l in (2.0, 3.0, 5.0) for b in (0.15, 0.25)])
+    thr = sens_table([(f"rebalance at ±{m:.0%}", base.with_(rebalance_move=m)) for m in (0.10, 0.15, 0.20)],
+                     extra=["Fees / capital"])
+    other = sens_table([
+        ("as chosen (buffer earns nothing)", base),
+        ("buffer kept in Aave while in position", base.with_(buffer_earns_benchmark=True)),
+        ("fees 5bps per leg", base.with_(fee_per_leg=0.0005)),
+        ("fees 20bps per leg", base.with_(fee_per_leg=0.0020)),
+    ], extra=["Fees / capital"])
+    other.insert(0, "Ann. return Δ vs chosen", other["Ann. return"] - other["Ann. return"].iloc[0])
 
-    fstats = report.funding_stats(df, start)
+    # ---------- 3. Walk-forward: choose on months 1–12, test on months 13+ ----------
+    is_end = start + pd.Timedelta(days=365)
+    oos_start = df.index[df.index.searchsorted(is_end)]
+    grid = list(itertools.product(VENUES.items(), (2.0, 3.0, 5.0), (0.10, 0.15, 0.20), (True, False)))
+    wf = []
+    for (vname, w), lev, move, rules in grid:
+        cfg = base.with_(w_binance=w, leverage=lev, rebalance_move=move, apply_rules=rules)
+        label = f"{vname}, {lev:.0f}x, ±{move:.0%}, {'rules' if rules else 'hold'}"
+        d_is, _ = engine.run(dh.loc[:is_end], cfg, warmup=warm)
+        m_is = report.metrics(label, d_is, dh, cfg, start)
+        d_oos, _ = run_window(dh, cfg, oos_start, hist_end)
+        m_oos = report.metrics(label, d_oos, dh, cfg, oos_start)
+        wf.append({"Config": label, "IS ann. return": m_is["Ann. return"],
+                   "IS liquidations": m_is["Liquidations (count)"],
+                   "OOS ann. return": m_oos["Ann. return"], "OOS max drawdown": m_oos["Max drawdown"],
+                   "OOS liquidations": m_oos["Liquidations (count)"]})
+    wf = pd.DataFrame(wf)
+    # pre-stated rule: best in-sample annual return with no in-sample liquidation
+    eligible = wf[wf["IS liquidations"] == 0].sort_values("IS ann. return", ascending=False)
+    pick = eligible.iloc[0]["Config"]
+    wf["IS rank"] = wf["IS ann. return"].rank(ascending=False).astype(int)
+    wf["OOS rank"] = wf["OOS ann. return"].rank(ascending=False).astype(int)
+    wf = wf.sort_values("IS ann. return", ascending=False)
+    wf.to_csv(out / "walk_forward.csv", index=False)
+    chosen_label = f"{venue}, {base.leverage:.0f}x, ±{base.rebalance_move:.0%}, rules"
+    hold_label = f"{venue}, {base.leverage:.0f}x, ±{base.rebalance_move:.0%}, hold"
+    show = [pick] + [c for c in (chosen_label, hold_label,
+                                 f"50/50 split, {base.leverage:.0f}x, ±{base.rebalance_move:.0%}, rules")
+                     if c != pick]
+    wf_show = wf.set_index("Config").loc[show, ["IS ann. return", "IS rank", "OOS ann. return", "OOS rank",
+                                                "OOS max drawdown", "OOS liquidations"]]
+    wf_show.index = [f"{c} ← picked in-sample" if c == pick else c for c in wf_show.index]
+    oos_bench = pd.DataFrame([
+        report.benchmark_row("Aave v3 USDC", dh["aave_apy"], oos_start),
+        report.price_benchmark_row("sUSDe (real price)", dh["susde_price"], oos_start),
+    ]).set_index("Scenario")[["Ann. return", "Max drawdown"]]
+    for c in wf_show.columns:
+        if wf_show[c].dtype.kind == "f" and "rank" not in c:
+            wf_show[c] = wf_show[c].map(lambda v: f"{v:.2%}")
+    wf_show = wf_show.astype(str)
+
+    # ---------- 4. Round trips (chosen strategy, history window) ----------
+    rt = report.round_trips(chosen_trades, hist_end)
+
+    # ---------- 5. Stress scenarios not seen in the sample (per $1 of capital, chosen structure) ----------
+    stress = report.stress_table(base)
+
+    # ---------- 6. Today: chosen strategy run to the latest data ----------
+    live, live_trades = engine.run(df, base, warmup=warm)
+    live_trades.to_csv(out / "trades_live.csv", index=False)
+    today = report.today_signal(live, base)
+    tail = live[["state", "funding_ma", "carry_ma", "bench_ma", "days_above", "days_below", "discount"]].tail(10).copy()
+    tail.to_csv(out / "today.csv")
+    for c in ("funding_ma", "carry_ma", "bench_ma", "discount"):
+        tail[c] = tail[c].map(lambda v: f"{v:.2%}")
+    tail.columns = ["State", "Funding 3d avg", "Net carry 7d avg", "Aave 7d avg", "Days above Aave+1%",
+                    "Days below Aave", "stETH discount"]
+    tail.index = [d.date() for d in tail.index]
+
+    fstats = report.funding_stats(dh, start)
     qtab = report.quarterly(df, start)
+    trades_md = report.to_md(chosen_trades[chosen_trades.action != "REBALANCE"], index=False)
 
-    venue = next(k for k, v in VENUES.items() if v == base.w_binance)
-    tag0 = "bin" if base.w_binance == 1 else "hl" if base.w_binance == 0 else "split"
-    split_trades = out / f"trades_{tag0}_rules.csv"
-    trades_md = report.to_md(pd.read_csv(split_trades), index=False) if split_trades.exists() else "(no trades)"
-
-    # latest state, for the PT-rule line in the report
-    last = engine.signals(df, base).iloc[-1]
     md = [
         f"# ETH delta-neutral carry backtest ({'SYNTHETIC data, code check only' if a.synthetic else 'real data'})",
-        f"Period: {start.date()} → {df.index[-1].date()}, daily. "
-        f"ETH price: Hyperliquid perp. Structure: {base.leverage:.0f}x short, {base.buffer_pct:.0%} buffer, "
-        f"stETH notional ≈ {base.notional_frac:.1%} of capital; {base.fee_per_leg * 1e4:.0f}bps per leg per side.",
-        "\n## 1. Main results\n", report.to_md(report.fmt(summary)),
-        "\n## 2. Funding: Binance vs Hyperliquid (annualized)\n", report.to_md(report.fmt(fstats)),
-        "\n## 3. Quarterly market regimes\n", report.to_md(report.fmt(qtab)),
-        f"\n## 4. Leverage / buffer sensitivity ({venue}, with rules)\n", report.to_md(report.fmt(sens)),
-        f"\n## 5. Rebalance threshold sensitivity ({venue}, {base.leverage:.0f}x, {base.buffer_pct:.0%} buffer, with rules)\n",
-        report.to_md(report.fmt(thr)),
-        f"\n## 6. Trade log ({venue}, with rules)\n", trades_md,
-        "\n## 7. Latest signals\n",
-        f"- Funding ({venue}), 3d avg: {last['funding_ma']:.2%}; net carry, 7d avg: {last['carry_ma']:.2%}; "
-        f"Aave, 7d avg: {last['bench_ma']:.2%}; stETH discount: {last['discount']:.2%}",
-        f"- PT rule (not in the backtest): switch to PT only when its implied rate beats the floating yield "
-        f"by more than {base.pt_switch_spread_bps:.0f}bps; otherwise keep the floating yield.",
+        f"History window: {start.date()} → {hist_end.date()} (all venues compared on the same days). "
+        f"Live data to {df.index[-1].date()}. ETH price: Hyperliquid perp. "
+        f"Chosen structure: {venue}, {base.leverage:.0f}x short, {base.buffer_pct:.0%} buffer, "
+        f"±{base.rebalance_move:.0%} rebalance, {base.fee_per_leg * 1e4:.0f}bps per leg per side.",
+        "\n## 0. Today\n", today["text"], "\n", report.to_md(tail),
+        "\n## 1. Main results (history window)\n", report.to_md(report.fmt(summary)),
+        f"\n## 2. Walk-forward (choose on {start.date()} → {is_end.date()}, test on {oos_start.date()} → {hist_end.date()})\n",
+        f"Grid: {len(grid)} configs (3 venues × leverage 2/3/5x × rebalance ±10/15/20% × rules on/off), "
+        f"buffer fixed at {base.buffer_pct:.0%}. Selection rule, fixed in advance: highest in-sample annual "
+        f"return with no in-sample liquidation.\n",
+        report.to_md(wf_show), "\nBenchmarks over the test window:\n", report.to_md(report.fmt(oos_bench)),
+        "\n## 3. Round trips (chosen strategy)\n", report.to_md(report.fmt(rt)),
+        "\n## 4. Stress scenarios not in the sample (chosen structure, % of capital)\n", report.to_md(stress, index=False),
+        "\n## 5. Cost and yield assumptions (chosen strategy)\n", report.to_md(report.fmt(other)),
+        "\n## 6. Funding: Binance vs Hyperliquid (annualized)\n", report.to_md(report.fmt(fstats)),
+        "\n## 7. Quarterly market regimes\n", report.to_md(report.fmt(qtab)),
+        f"\n## 8. Leverage / buffer sensitivity ({venue}, with rules)\n", report.to_md(report.fmt(lev_buf)),
+        f"\n## 9. Rebalance threshold sensitivity ({venue}, with rules)\n", report.to_md(report.fmt(thr)),
+        f"\n## 10. Trade log ({venue}, with rules, history window)\n", trades_md,
     ]
     (out / "summary.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
@@ -119,16 +198,22 @@ def main():
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        fig, ax = plt.subplots(figsize=(11, 5.5))
-        for n, c in curves.items():
-            rules = "with exit rules" in n
-            ax.plot(c.index, c / c.iloc[0], label=n, lw=1.6 if rules else 0.9, ls="-" if rules else "--")
-        aave = (1 + df["aave_apy"].loc[start:] / 365).cumprod()
+        fig, ax = plt.subplots(figsize=(11, 5.2))
+        style = {f"{venue} | with exit rules": dict(color="#1f77b4", lw=2.0),
+                 f"{venue} | always hold": dict(color="#1f77b4", lw=1.0, ls="--"),
+                 "50/50 split | with exit rules": dict(color="#9467bd", lw=1.2),
+                 "Binance only | with exit rules": dict(color="#2ca02c", lw=1.2)}
+        for n, kw in style.items():
+            c = curves[n]
+            ax.plot(c.index, c / c.iloc[0], label=n, **kw)
+        aave = (1 + dh["aave_apy"].loc[start:] / 365).cumprod()
         ax.plot(aave.index, aave / aave.iloc[0], label="Aave v3 USDC", color="grey", lw=1.2)
-        sp = df["susde_price"].loc[start:]
+        sp = dh["susde_price"].loc[start:]
         ax.plot(sp.index, sp / sp.iloc[0], label="sUSDe (real price)", color="black", lw=1.2)
+        ax.axvline(oos_start, color="#999", lw=0.8, ls=":")
+        ax.text(oos_start, ax.get_ylim()[1], "  walk-forward test →", va="top", fontsize=8, color="#666")
         ax.set_ylabel("Equity (start = 1)")
-        ax.legend(fontsize=8, ncol=2)
+        ax.legend(fontsize=8, ncol=2, loc="lower right")
         ax.grid(alpha=0.3)
         fig.tight_layout()
         fig.savefig(out / "equity.png", dpi=150)

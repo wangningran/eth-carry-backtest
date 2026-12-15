@@ -274,15 +274,14 @@ def load_all(days: int, cache_dir: Path, refresh: bool = False) -> pd.DataFrame:
 
     df = k.join([fb, fh, *apys, peg, susde], how="left")
     df = df[(df.index >= start) & (df.index < end)]  # drop today's unfinished candle
-    # keep only the window every series covers, so no scenario runs on filled-in data at the edges
-    need = ["fund_bin", "fund_hl", "steth_apy", "aave_apy", "susde_apy", "steth_peg", "susde_price"]
-    first = max(df[c].first_valid_index() for c in need)
+    # keep only the window every series the chosen strategy needs covers.
+    # Binance funding (venue comparison only) may end earlier; its tail is left as NaN and
+    # run.py stops the venue comparison at its last date.
+    need = ["fund_hl", "steth_apy", "aave_apy", "susde_apy", "steth_peg", "susde_price"]
+    first = max(df[c].first_valid_index() for c in need + ["fund_bin"])
     last = min(df[c].last_valid_index() for c in need)
-    for c in need:
-        if df[c].last_valid_index() == last:
-            print(f"  common window ends {last.date()} (limited by {c})")
-            break
     df = df.loc[first:last]
+    print(f"  window {first.date()} → {last.date()}; Binance funding ends {df['fund_bin'].last_valid_index().date()}")
     df = clean(df)
     df.to_csv(f)
     print(f"Cached to {f}: {len(df)} days, {df.index.min().date()} → {df.index.max().date()}")
@@ -297,12 +296,25 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
             print(f"  {c}: {miss} missing days, forward-filled")
         df[c] = df[c].ffill().bfill()
     for c in ["fund_bin", "fund_hl"]:
-        miss = df[c].isna().sum()
+        end = df[c].last_valid_index()
+        miss = df.loc[:end, c].isna().sum()
         if miss:
             print(f"  {c}: {miss} missing days, treated as 0")
-        df[c] = df[c].fillna(0.0)
+        df.loc[:end, c] = df.loc[:end, c].fillna(0.0)   # days after `end` stay NaN (no data yet)
+    df["susde_price"] = drop_bad_ticks(df["susde_price"])
     df["steth_peg"] = df["steth_peg"].clip(upper=1.0005)  # quote noise: stETH does not trade at a lasting premium
     return df
+
+
+def drop_bad_ticks(p: pd.Series, jump: float = 0.01, back: float = 0.003) -> pd.Series:
+    """Remove one-day spikes: a move of more than `jump` that is undone the next day (within `back`).
+    These are bad quotes in the price feed, not real moves; the day is replaced by interpolation."""
+    r_in = p / p.shift(1) - 1
+    r_round = p.shift(-1) / p.shift(1) - 1
+    bad = (r_in.abs() > jump) & (r_round.abs() < back)
+    for d in p.index[bad]:
+        print(f"  {p.name}: dropped bad tick on {d.date()} ({r_in[d]:+.2%}, reverted next day)")
+    return p.mask(bad).interpolate()
 
 
 # ---------------------------------------------------------------- Synthetic data (offline testing)

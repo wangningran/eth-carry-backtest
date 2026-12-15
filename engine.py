@@ -25,8 +25,7 @@ from config import Config
 def signals(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     """Signals depend only on market data, so they are vectorized up front."""
     s = pd.DataFrame(index=df.index)
-    w = cfg.w_binance
-    s["funding_ann"] = (w * df["fund_bin"] + (1 - w) * df["fund_hl"]) * 365
+    s["funding_ann"] = venue_funding(df, cfg.w_binance) * 365
     nf = cfg.notional_frac
     fee_drag = cfg.round_trip_cost * 365 / cfg.expected_hold_days
     # Capital-adjusted: both legs earn on the stETH notional, which is only nf of capital; fee amortization is on notional too
@@ -50,6 +49,17 @@ def signals(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     s["entry_ok"] = ((s["days_above"] >= cfg.reentry_persist_days) & ~s["no_add"]
                      & ~s["exit_r2"] & s["carry_ma"].notna())
     return s
+
+
+def venue_funding(df: pd.DataFrame, w_binance: float) -> pd.Series:
+    """Daily funding for the chosen venue split. A venue with zero weight is ignored, so its
+    missing days (e.g. Binance after its archive ends) do not leak into a single-venue run."""
+    f = 0.0
+    if w_binance > 0:
+        f = f + w_binance * df["fund_bin"]
+    if w_binance < 1:
+        f = f + (1 - w_binance) * df["fund_hl"]
+    return f
 
 
 def _run_length(flag: pd.Series) -> pd.Series:
@@ -78,7 +88,7 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
     P = df["eth_close"].to_numpy()
     H = df["eth_high"].to_numpy()
     peg = df["steth_peg"].to_numpy()
-    f_day = (cfg.w_binance * df["fund_bin"] + (1 - cfg.w_binance) * df["fund_hl"]).to_numpy()
+    f_day = venue_funding(df, cfg.w_binance).to_numpy()
     st_apy = df["steth_apy"].to_numpy()
     aave = df["aave_apy"].to_numpy()
     fee, L, nf = cfg.fee_per_leg, cfg.leverage, cfg.notional_frac

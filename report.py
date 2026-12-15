@@ -105,7 +105,7 @@ def fmt(t: pd.DataFrame) -> pd.DataFrame:
     for c in t.columns:
         if t[c].dtype.kind not in "fi":
             continue
-        if c.endswith("(count)"):
+        if c.endswith("(count)") or c.endswith("(days)"):
             t[c] = t[c].map(lambda v: "" if pd.isna(v) else f"{v:.0f}")
         elif "($)" in c:
             t[c] = t[c].map(lambda v: "" if pd.isna(v) else f"{v:,.0f}")
@@ -121,3 +121,67 @@ def to_md(t: pd.DataFrame, index=True) -> str:
         return t.to_markdown(index=index)
     except ImportError:
         return t.to_string(index=index)
+
+
+def round_trips(trades: pd.DataFrame, end) -> pd.DataFrame:
+    """Holding period and cost of each entry → exit cycle."""
+    t = trades[trades.action.isin(["ENTER", "EXIT"])].copy()
+    t["date"] = pd.to_datetime(t["date"])
+    ent = t[t.action == "ENTER"]["date"].tolist()
+    ext = t[t.action == "EXIT"]["date"].tolist()
+    held = [(x - e).days for e, x in zip(ent, ext)]
+    cost = trades[trades.action.isin(["ENTER", "EXIT"])]["cost_usd"].sum()
+    n = len(ext)
+    return pd.DataFrame([{
+        "Round trips (count)": n,
+        "Median holding (days)": float(np.median(held)) if held else np.nan,
+        "Round trips under 15 days (count)": sum(h < 15 for h in held),
+        "Entry + exit fees ($)": cost,
+        "Fees per round trip ($)": cost / n if n else np.nan,
+    }], index=["chosen strategy"])
+
+
+def stress_table(cfg: Config) -> pd.DataFrame:
+    """Analytic shocks to the target structure, per $1 of capital."""
+    N = cfg.notional_frac
+    M = N / cfg.leverage
+    liq_move = (1 / cfg.leverage - cfg.maintenance_margin) / (1 + cfg.maintenance_margin)
+    pct = lambda v: f"{v:+.1%}"
+    return pd.DataFrame([
+        {"Scenario": "stETH trades at a 5% discount (June 2022 reached ~5–7%)",
+         "Immediate P&L": pct(-N * 0.05),
+         "What happens next": "Rule 3 sends stETH to the Lido queue at par; the loss is not realized if Lido honours withdrawals"},
+        {"Scenario": "stETH trades at a 10% discount",
+         "Immediate P&L": pct(-N * 0.10),
+         "What happens next": "Same; realized only if forced to sell before the queue clears"},
+        {"Scenario": "Hyperliquid fails or freezes withdrawals",
+         "Immediate P&L": pct(-M),
+         "What happens next": f"Margin ({M:.1%} of capital) is lost and the {N:.0%} stETH long is unhedged until re-shorted elsewhere"},
+        {"Scenario": f"ETH +{liq_move:.0%} intraday, before the buffer can top up margin",
+         "Immediate P&L": "about 0%",
+         "What happens next": "The short is liquidated; stETH gains offset the lost margin, but the position becomes a naked long"},
+        {"Scenario": "Funding at −50% annualized for 3 days before rule 2 fires",
+         "Immediate P&L": pct(-N * 0.50 * 3 / 365),
+         "What happens next": "Rule 2 closes both legs; small loss"},
+    ])
+
+
+def today_signal(live: pd.DataFrame, cfg: Config) -> dict:
+    """Plain-language read of the rules on the latest day."""
+    last = live.iloc[-1]
+    d = live.index[-1].date()
+    hurdle = last["bench_ma"] + cfg.reentry_spread
+    verdict = {"IN": "IN the trade", "EXITING": "EXITING (stETH in the Lido queue)"}.get(last["state"], "OUT of the trade")
+    entered = live[live["action"] == "ENTER"].index
+    exited = live[live["action"].isin(["EXIT", "QUEUE", "LIQUIDATED"])].index
+    last_change = max([*entered, *exited]) if len(entered) or len(exited) else None
+    lines = [
+        f"**As of {d}, the rules say: {verdict}.**",
+        f"- Last change: {live.loc[last_change, 'action']} on {last_change.date()}." if last_change is not None else "",
+        f"- Hyperliquid funding, 3-day average: {last['funding_ma']:.2%} (stop below {cfg.funding_stop_ann:.0%}).",
+        f"- Net carry, 7-day average: {last['carry_ma']:.2%} vs Aave {last['bench_ma']:.2%} "
+        f"(re-entry needs > {hurdle:.2%} for {cfg.reentry_persist_days} days, currently {int(last['days_above'])}; "
+        f"rule-1 exit needs < Aave for {cfg.exit_persist_days} days, currently {int(last['days_below'])}).",
+        f"- stETH discount: {last['discount']:.2%} (no entry above {cfg.depeg_no_add:.1%}).",
+    ]
+    return {"verdict": verdict, "text": "\n".join(l for l in lines if l)}

@@ -1,21 +1,85 @@
 # ETH delta-neutral carry backtest (real data)
-Period: 2024-11-25 → 2026-11-30, daily. ETH price: Hyperliquid perp. Structure: 3x short, 25% buffer, stETH notional ≈ 56.2% of capital; 10bps per leg per side.
+History window: 2024-11-25 → 2026-11-30 (all venues compared on the same days). Live data to 2026-12-14. ETH price: Hyperliquid perp. Chosen structure: Hyperliquid only, 3x short, 25% buffer, ±15% rebalance, 10bps per leg per side.
 
-## 1. Main results
+## 0. Today
 
-| Scenario                                | Ann. return   | Total return   | Ann. vol   |   Sharpe (excess vs Aave) | Max drawdown   | Time in market   |   Entries (count) |   Exits (count) |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Funding / capital   | Staking / capital   | Idle yield / capital   | Fees / capital   | Price & basis / capital   | Min margin ratio   |
-|:----------------------------------------|:--------------|:---------------|:-----------|--------------------------:|:---------------|:-----------------|------------------:|----------------:|---------------------:|-----------------------:|-------------------------:|:--------------------|:--------------------|:-----------------------|:-----------------|:--------------------------|:-------------------|
-| Hyperliquid only | with exit rules      | 5.80%         | 12.03%         | 0.99%      |                      1.48 | -0.35%         | 71.88%           |                11 |              11 |                   19 |                      0 |                  346,911 | 9.55%               | 2.34%               | 2.35%                  | -2.42%           | 0.20%                     | 16.17%             |
-| Hyperliquid only | always hold          | 5.40%         | 11.17%         | 0.78%      |                      1.38 | -0.30%         | 100.00%          |                 1 |               0 |                   25 |                      0 |                    7,875 | 8.86%               | 2.43%               | 0.00%                  | -0.00%           | -0.12%                    | 16.51%             |
-| Binance only | with exit rules          | 3.23%         | 6.61%          | 0.68%      |                     -1.55 | -0.35%         | 27.45%           |                10 |              10 |                    4 |                      0 |                  150,541 | 2.15%               | 0.90%               | 6.24%                  | -2.30%           | -0.38%                    | 16.58%             |
-| Binance only | always hold              | 3.23%         | 6.60%          | 0.74%      |                     -1.41 | -0.26%         | 100.00%          |                 1 |               0 |                   25 |                      0 |                   24,277 | 4.33%               | 2.40%               | 0.00%                  | -0.01%           | -0.12%                    | 15.86%             |
-| 50/50 split | with exit rules           | 4.47%         | 9.21%          | 0.84%      |                      0.2  | -0.36%         | 50.82%           |                10 |              10 |                   12 |                      0 |                  234,340 | 5.97%               | 1.70%               | 4.00%                  | -2.26%           | -0.21%                    | 16.61%             |
-| 50/50 split | always hold               | 4.31%         | 8.87%          | 0.75%      |                      0.02 | -0.28%         | 100.00%          |                 1 |               0 |                   25 |                      0 |                   16,076 | 6.58%               | 2.41%               | 0.00%                  | -0.01%           | -0.12%                    | 16.19%             |
-| Benchmark: Aave v3 USDC                 | 4.30%         | 8.84%          |            |                           |                |                  |                   |                 |                      |                        |                          |                     |                     |                        |                  |                           |                    |
-| Secondary benchmark: sUSDe (real price) | 5.83%         | 12.08%         | 2.54%      |                           | -2.25%         |                  |                   |                 |                      |                        |                          |                     |                     |                        |                  |                           |                    |
-| sUSDe (published APY, for reference)    | 6.42%         | 13.35%         |            |                           |                |                  |                   |                 |                      |                        |                          |                     |                     |                        |                  |                           |                    |
+**As of 2026-12-14, the rules say: IN the trade.**
+- Last change: ENTER on 2026-12-02.
+- Hyperliquid funding, 3-day average: 5.60% (stop below -5%).
+- Net carry, 7-day average: 3.54% vs Aave 3.24% (re-entry needs > 4.24% for 3 days, currently 0; rule-1 exit needs < Aave for 7 days, currently 0).
+- stETH discount: 0.03% (no entry above 0.5%).
 
-## 2. Funding: Binance vs Hyperliquid (annualized)
+
+|            | State   | Funding 3d avg   | Net carry 7d avg   | Aave 7d avg   |   Days above Aave+1% |   Days below Aave | stETH discount   |
+|:-----------|:--------|:-----------------|:-------------------|:--------------|---------------------:|------------------:|:-----------------|
+| 2026-12-05 | IN      | 10.52%           | 6.27%              | 3.30%         |                    6 |                 0 | 0.44%            |
+| 2026-12-06 | IN      | 9.24%            | 6.27%              | 3.36%         |                    7 |                 0 | 0.35%            |
+| 2026-12-07 | IN      | 7.11%            | 5.74%              | 3.39%         |                    8 |                 0 | 0.42%            |
+| 2026-12-08 | IN      | 6.70%            | 5.86%              | 3.30%         |                    9 |                 0 | 0.13%            |
+| 2026-12-09 | IN      | 4.30%            | 5.49%              | 3.25%         |                   10 |                 0 | 0.16%            |
+| 2026-12-10 | IN      | 3.43%            | 4.63%              | 3.21%         |                   11 |                 0 | 0.06%            |
+| 2026-12-11 | IN      | 2.47%            | 4.29%              | 3.22%         |                   12 |                 0 | -0.02%           |
+| 2026-12-12 | IN      | 4.77%            | 3.66%              | 3.27%         |                    0 |                 0 | 0.10%            |
+| 2026-12-13 | IN      | 6.09%            | 3.46%              | 3.25%         |                    0 |                 0 | 0.15%            |
+| 2026-12-14 | IN      | 5.60%            | 3.54%              | 3.24%         |                    0 |                 0 | 0.03%            |
+
+## 1. Main results (history window)
+
+| Scenario                           | Ann. return   | Total return   | Ann. vol   |   Sharpe (excess vs Aave) | Max drawdown   | Time in market   |   Entries (count) |   Exits (count) |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Funding / capital   | Staking / capital   | Idle yield / capital   | Fees / capital   | Price & basis / capital   | Min margin ratio   |
+|:-----------------------------------|:--------------|:---------------|:-----------|--------------------------:|:---------------|:-----------------|------------------:|----------------:|---------------------:|-----------------------:|-------------------------:|:--------------------|:--------------------|:-----------------------|:-----------------|:--------------------------|:-------------------|
+| Hyperliquid only | with exit rules | 5.80%         | 12.03%         | 0.99%      |                      1.48 | -0.35%         | 71.88%           |                11 |              11 |                   19 |                      0 |                  346,911 | 9.55%               | 2.34%               | 2.35%                  | -2.42%           | 0.20%                     | 16.17%             |
+| Hyperliquid only | always hold     | 5.40%         | 11.17%         | 0.78%      |                      1.38 | -0.30%         | 100.00%          |                 1 |               0 |                   25 |                      0 |                    7,875 | 8.86%               | 2.43%               | 0.00%                  | -0.00%           | -0.12%                    | 16.51%             |
+| 50/50 split | with exit rules      | 4.47%         | 9.21%          | 0.84%      |                      0.2  | -0.36%         | 50.82%           |                10 |              10 |                   12 |                      0 |                  234,340 | 5.97%               | 1.70%               | 4.00%                  | -2.26%           | -0.21%                    | 16.61%             |
+| 50/50 split | always hold          | 4.31%         | 8.87%          | 0.75%      |                      0.02 | -0.28%         | 100.00%          |                 1 |               0 |                   25 |                      0 |                   16,076 | 6.58%               | 2.41%               | 0.00%                  | -0.01%           | -0.12%                    | 16.19%             |
+| Binance only | with exit rules     | 3.23%         | 6.61%          | 0.68%      |                     -1.55 | -0.35%         | 27.45%           |                10 |              10 |                    4 |                      0 |                  150,541 | 2.15%               | 0.90%               | 6.24%                  | -2.30%           | -0.38%                    | 16.58%             |
+| Binance only | always hold         | 3.23%         | 6.60%          | 0.74%      |                     -1.41 | -0.26%         | 100.00%          |                 1 |               0 |                   25 |                      0 |                   24,277 | 4.33%               | 2.40%               | 0.00%                  | -0.01%           | -0.12%                    | 15.86%             |
+| Benchmark: Aave v3 USDC            | 4.30%         | 8.84%          |            |                           |                |                  |                   |                 |                      |                        |                          |                     |                     |                        |                  |                           |                    |
+| Benchmark: sUSDe (real price)      | 5.83%         | 12.08%         | 1.50%      |                           | -0.53%         |                  |                   |                 |                      |                        |                          |                     |                     |                        |                  |                           |                    |
+
+## 2. Walk-forward (choose on 2024-11-25 → 2025-11-25, test on 2025-11-25 → 2026-11-30)
+
+Grid: 54 configs (3 venues × leverage 2/3/5x × rebalance ±10/15/20% × rules on/off), buffer fixed at 25%. Selection rule, fixed in advance: highest in-sample annual return with no in-sample liquidation.
+
+|                                                      | IS ann. return   |   IS rank | OOS ann. return   |   OOS rank | OOS max drawdown   |   OOS liquidations |
+|:-----------------------------------------------------|:-----------------|----------:|:------------------|-----------:|:-------------------|-------------------:|
+| Hyperliquid only, 5x, ±15%, rules ← picked in-sample | 8.41%            |         8 | 6.82%             |          1 | -1.18%             |                  2 |
+| Hyperliquid only, 3x, ±15%, rules                    | 7.41%            |        13 | 4.53%             |          7 | -0.35%             |                  0 |
+| Hyperliquid only, 3x, ±15%, hold                     | 7.77%            |         9 | 3.80%             |         16 | -0.37%             |                  0 |
+| 50/50 split, 3x, ±15%, rules                         | 4.97%            |        37 | 3.92%             |         11 | -0.36%             |                  0 |
+
+Benchmarks over the test window:
+
+| Scenario           | Ann. return   | Max drawdown   |
+|:-------------------|:--------------|:---------------|
+| Aave v3 USDC       | 3.49%         |                |
+| sUSDe (real price) | 4.40%         | -0.47%         |
+
+## 3. Round trips (chosen strategy)
+
+|                 |   Round trips (count) |   Median holding (days) |   Round trips under 15 days (count) |   Entry + exit fees ($) |   Fees per round trip ($) |
+|:----------------|----------------------:|------------------------:|------------------------------------:|------------------------:|--------------------------:|
+| chosen strategy |                    11 |                      34 |                                   3 |                  24,634 |                     2,239 |
+
+## 4. Stress scenarios not in the sample (chosen structure, % of capital)
+
+| Scenario                                                  | Immediate P&L   | What happens next                                                                                  |
+|:----------------------------------------------------------|:----------------|:---------------------------------------------------------------------------------------------------|
+| stETH trades at a 5% discount (June 2022 reached ~5–7%)   | -2.8%           | Rule 3 sends stETH to the Lido queue at par; the loss is not realized if Lido honours withdrawals  |
+| stETH trades at a 10% discount                            | -5.6%           | Same; realized only if forced to sell before the queue clears                                      |
+| Hyperliquid fails or freezes withdrawals                  | -18.8%          | Margin (18.8% of capital) is lost and the 56% stETH long is unhedged until re-shorted elsewhere    |
+| ETH +33% intraday, before the buffer can top up margin    | about 0%        | The short is liquidated; stETH gains offset the lost margin, but the position becomes a naked long |
+| Funding at −50% annualized for 3 days before rule 2 fires | -0.2%           | Rule 2 closes both legs; small loss                                                                |
+
+## 5. Cost and yield assumptions (chosen strategy)
+
+| Scenario                              | Ann. return Δ vs chosen   | Ann. return   | Max drawdown   |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Min margin ratio   | Fees / capital   |
+|:--------------------------------------|:--------------------------|:--------------|:---------------|---------------------:|-----------------------:|-------------------------:|:-------------------|:-----------------|
+| as chosen (buffer earns nothing)      | 0.00%                     | 5.80%         | -0.35%         |                   19 |                      0 |                  346,911 | 16.17%             | -2.42%           |
+| buffer kept in Aave while in position | 1.17%                     | 6.97%         | -0.35%         |                   23 |                      0 |                  423,746 | 16.58%             | -2.01%           |
+| fees 5bps per leg                     | 0.81%                     | 6.61%         | -0.35%         |                   21 |                      0 |                  349,070 | 16.17%             | -1.22%           |
+| fees 20bps per leg                    | -2.24%                    | 3.56%         | -0.74%         |                   16 |                      0 |                  351,494 | 16.64%             | -6.72%           |
+
+## 6. Funding: Binance vs Hyperliquid (annualized)
 
 |              | Mean (ann.)   | Median   | Share of negative days   | Min 3d avg   | Max 3d avg   |   Daily correlation (Bin vs HL) |
 |:-------------|:--------------|:---------|:-------------------------|:-------------|:-------------|--------------------------------:|
@@ -23,7 +87,7 @@ Period: 2024-11-25 → 2026-11-30, daily. ETH price: Hyperliquid perp. Structure
 | Hyperliquid  | 8.47%         | 8.98%    | 15.22%                   | -18.80%      | 80.45%       |                            0.67 |
 | HL − Binance | 4.28%         | 3.75%    | 21.88%                   | -14.07%      | 53.08%       |                            0.67 |
 
-## 3. Quarterly market regimes
+## 7. Quarterly market regimes
 
 |        |   ETH quarter-end price ($) | ETH quarterly change   | Binance funding (ann.)   | HL funding (ann.)   | stETH APY   | Aave USDC   | sUSDe   | Max stETH discount   |
 |:-------|----------------------------:|:-----------------------|:-------------------------|:--------------------|:------------|:------------|:--------|:---------------------|
@@ -35,24 +99,20 @@ Period: 2024-11-25 → 2026-11-30, daily. ETH price: Hyperliquid perp. Structure
 | 2026Q1 |                       2,104 | -29.93%                | 0.04%                    | 4.21%               | 2.47%       | 2.70%       | 4.01%   | 0.15%                |
 | 2026Q2 |                       1,571 | -26.52%                | 0.81%                    | 3.55%               | 2.46%       | 3.89%       | 3.95%   | 0.63%                |
 | 2026Q3 |                       2,687 | 67.01%                 | 4.89%                    | 9.48%               | 2.22%       | 3.41%       | 4.37%   | 0.49%                |
-| 2026Q4 |                       1,665 | -38.49%                | 3.33%                    | 5.78%               | 2.53%       | 3.96%       | 5.03%   | 0.48%                |
+| 2026Q4 |                       1,384 | -48.88%                | 3.33%                    | 5.87%               | 2.58%       | 3.84%       | 5.09%   | 0.48%                |
 
-## 4. Leverage / buffer sensitivity (Hyperliquid only, with rules)
+## 8. Leverage / buffer sensitivity (Hyperliquid only, with rules)
 
-| Scenario                                        | Ann. return   | Max drawdown   |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Min margin ratio   | Notional / capital   |
-|:------------------------------------------------|:--------------|:---------------|---------------------:|-----------------------:|-------------------------:|:-------------------|:---------------------|
-| 2x / 10% buffer                                 | 5.89%         | -0.33%         |                   21 |                      0 |                  692,208 | 31.14%             | 60.00%               |
-| 2x / 15% buffer                                 | 5.57%         | -0.33%         |                   19 |                      0 |                  502,232 | 30.67%             | 56.67%               |
-| 2x / 25% buffer                                 | 4.58%         | -0.31%         |                   15 |                      0 |                  205,980 | 31.20%             | 50.00%               |
-| 3x / 10% buffer                                 | 6.26%         | -0.49%         |                   22 |                      0 |                  926,369 | 16.58%             | 67.50%               |
-| 3x / 15% buffer                                 | 6.39%         | -0.37%         |                   20 |                      0 |                  586,129 | 16.58%             | 63.75%               |
-| 3x / 25% buffer                                 | 5.80%         | -0.35%         |                   19 |                      0 |                  346,911 | 16.17%             | 56.25%               |
-| 5x / 10% buffer                                 | 8.64%         | -1.41%         |                   21 |                      3 |                  601,053 | 4.93%              | 75.00%               |
-| 5x / 15% buffer                                 | 8.42%         | -1.34%         |                   20 |                      3 |                  459,133 | 4.93%              | 70.83%               |
-| 5x / 25% buffer                                 | 7.46%         | -1.18%         |                   18 |                      2 |                  316,562 | 4.93%              | 62.50%               |
-| 3x / 25% buffer / resize to target on rebalance | 5.23%         | -0.28%         |                   19 |                      0 |                        0 | 16.17%             | 56.25%               |
+| Scenario        | Ann. return   | Max drawdown   |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Min margin ratio   |
+|:----------------|:--------------|:---------------|---------------------:|-----------------------:|-------------------------:|:-------------------|
+| 2x / 15% buffer | 5.57%         | -0.33%         |                   19 |                      0 |                  502,232 | 30.67%             |
+| 2x / 25% buffer | 4.58%         | -0.31%         |                   15 |                      0 |                  205,980 | 31.20%             |
+| 3x / 15% buffer | 6.39%         | -0.37%         |                   20 |                      0 |                  586,129 | 16.58%             |
+| 3x / 25% buffer | 5.80%         | -0.35%         |                   19 |                      0 |                  346,911 | 16.17%             |
+| 5x / 15% buffer | 8.42%         | -1.34%         |                   20 |                      3 |                  459,133 | 4.93%              |
+| 5x / 25% buffer | 7.46%         | -1.18%         |                   18 |                      2 |                  316,562 | 4.93%              |
 
-## 5. Rebalance threshold sensitivity (Hyperliquid only, 3x, 25% buffer, with rules)
+## 9. Rebalance threshold sensitivity (Hyperliquid only, with rules)
 
 | Scenario          | Ann. return   | Max drawdown   |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Min margin ratio   | Fees / capital   |
 |:------------------|:--------------|:---------------|---------------------:|-----------------------:|-------------------------:|:-------------------|:-----------------|
@@ -60,53 +120,29 @@ Period: 2024-11-25 → 2026-11-30, daily. ETH price: Hyperliquid perp. Structure
 | rebalance at ±15% | 5.80%         | -0.35%         |                   19 |                      0 |                  346,911 | 16.17%             | -2.42%           |
 | rebalance at ±20% | 5.76%         | -0.35%         |                    8 |                      0 |                  406,490 | 11.75%             | -2.42%           |
 
-## 6. Trade log (Hyperliquid only, with rules)
+## 10. Trade log (Hyperliquid only, with rules, history window)
 
-| date       | action    | reason                                                |   eth_price |   steth_peg |   notional_usd |    cost_usd |
-|:-----------|:----------|:------------------------------------------------------|------------:|------------:|---------------:|------------:|
-| 2024-11-25 | ENTER     | initial entry                                         |      3417.9 |    0.999077 |         563783 | 1127.57     |
-| 2024-12-06 | REBALANCE | ETH +17.1% vs last rebalance                          |      4003.5 |    0.999256 |         661582 |    0.594389 |
-| 2024-12-21 | REBALANCE | ETH -16.7% vs last rebalance                          |      3336   |    0.99823  |         551944 |    0.666742 |
-| 2024-12-29 | EXIT      | rule 1: net carry 7.59% < benchmark 10.02% for 7 days |      3356.7 |    0.999726 |         555558 | 1110.93     |
-| 2025-01-22 | ENTER     | rule 4: net carry 12.04% > benchmark + 1% for 3 days  |      3240.7 |    0.997051 |         577494 | 1154.99     |
-| 2025-02-02 | EXIT      | rule 1: net carry 4.61% < benchmark 6.30% for 7 days  |      2870.2 |    0.999795 |         513337 | 1026.32     |
-| 2025-02-07 | ENTER     | rule 4: net carry 6.54% > benchmark + 1% for 3 days   |      2621.6 |    0.999037 |         578557 | 1157.11     |
-| 2025-03-01 | REBALANCE | ETH -15.4% vs last rebalance                          |      2217.8 |    0.997736 |         490786 |    0.870921 |
-| 2025-03-04 | EXIT      | rule 1: net carry 1.73% < benchmark 3.78% for 7 days  |      2170.4 |    1.0005   |         480665 |  960.962    |
-| 2025-03-26 | ENTER     | rule 4: net carry 5.30% > benchmark + 1% for 3 days   |      2008.4 |    1.00008  |         580511 | 1161.02     |
-| 2025-04-05 | EXIT      | rule 2: 3d avg funding -7.6% < -5%                    |      1805.2 |    0.998782 |         521503 | 1043.24     |
-| 2025-05-10 | ENTER     | rule 4: net carry 8.84% > benchmark + 1% for 3 days   |      2585.7 |    0.997443 |         580581 | 1161.16     |
-| 2025-06-26 | EXIT      | rule 1: net carry 0.25% < benchmark 3.71% for 7 days  |      2414.3 |    0.999417 |         545134 | 1088.62     |
-| 2025-07-06 | ENTER     | rule 4: net carry 5.55% > benchmark + 1% for 3 days   |      2570.3 |    0.999722 |         585866 | 1171.73     |
-| 2025-07-11 | REBALANCE | ETH +15.2% vs last rebalance                          |      2960.6 |    0.998758 |         675271 |    0.253882 |
-| 2025-07-17 | REBALANCE | ETH +17.6% vs last rebalance                          |      3481.3 |    0.999243 |         784231 |   20.6776   |
-| 2025-08-08 | REBALANCE | ETH +15.2% vs last rebalance                          |      4012   |    0.998196 |         792153 |  227.463    |
-| 2025-08-13 | REBALANCE | ETH +18.5% vs last rebalance                          |      4753.5 |    0.997044 |         793705 |  290.328    |
-| 2025-09-25 | REBALANCE | ETH -18.5% vs last rebalance                          |      3872.4 |    0.998871 |         648622 |    2.03673  |
-| 2025-10-02 | REBALANCE | ETH +15.8% vs last rebalance                          |      4483.7 |    0.999016 |         751389 |    0.375196 |
-| 2025-10-11 | EXIT      | rule 2: 3d avg funding -6.5% < -5%                    |      3744.5 |    0.999678 |         627797 | 1255.31     |
-| 2025-10-26 | ENTER     | rule 4: net carry 5.74% > benchmark + 1% for 3 days   |      4160.4 |    0.999698 |         603280 | 1206.56     |
-| 2025-11-04 | REBALANCE | ETH -21.0% vs last rebalance                          |      3285.9 |    0.999436 |         476921 |    0.303907 |
-| 2025-11-21 | REBALANCE | ETH -15.9% vs last rebalance                          |      2764.7 |    0.999705 |         401779 |    0.506201 |
-| 2025-12-03 | REBALANCE | ETH +15.3% vs last rebalance                          |      3187   |    1.00007  |         463545 |    0.394974 |
-| 2026-01-30 | REBALANCE | ETH -15.1% vs last rebalance                          |      2706.3 |    0.999909 |         395192 |    1.56395  |
-| 2026-01-31 | EXIT      | rule 1: net carry 3.42% < benchmark 4.10% for 7 days  |      2449.5 |    0.99974  |         357622 |  715.314    |
-| 2026-02-16 | ENTER     | rule 4: net carry 3.87% > benchmark + 1% for 3 days   |      1997.5 |    0.999731 |         610188 | 1220.38     |
-| 2026-03-08 | EXIT      | rule 2: 3d avg funding -5.2% < -5%                    |      1935.9 |    0.999805 |         592179 | 1183.71     |
-| 2026-04-11 | ENTER     | rule 4: net carry 4.84% > benchmark + 1% for 3 days   |      2284   |    1.0003   |         611387 | 1222.77     |
-| 2026-04-16 | EXIT      | rule 2: 3d avg funding -12.1% < -5%                   |      2347.4 |    1.00004  |         628401 | 1256.57     |
-| 2026-05-09 | ENTER     | rule 4: net carry 5.17% > benchmark + 1% for 3 days   |      2326   |    0.999612 |         612127 | 1224.25     |
-| 2026-06-02 | REBALANCE | ETH -20.1% vs last rebalance                          |      1859   |    0.999234 |         490192 |    0.774953 |
-| 2026-06-06 | REBALANCE | ETH -15.6% vs last rebalance                          |      1568.8 |    0.99843  |         413794 |    0.12365  |
-| 2026-06-26 | EXIT      | rule 2: 3d avg funding -6.5% < -5%                    |      1577.6 |    0.999954 |         416642 |  832.757    |
-| 2026-07-07 | ENTER     | rule 4: net carry 6.72% > benchmark + 1% for 3 days   |      1772   |    1.00012  |         614818 | 1229.64     |
-| 2026-08-19 | REBALANCE | ETH +27.2% vs last rebalance                          |      2253.5 |    0.999573 |         783811 |    2.02276  |
-| 2026-09-18 | REBALANCE | ETH +16.0% vs last rebalance                          |      2613   |    0.999775 |         831429 |  159.872    |
-| 2026-11-08 | REBALANCE | ETH -18.6% vs last rebalance                          |      2125.8 |    0.999485 |         678808 |    2.40056  |
-| 2026-11-14 | REBALANCE | ETH -16.8% vs last rebalance                          |      1768   |    0.998484 |         564773 |    0.217007 |
-| 2026-11-19 | EXIT      | rule 1: net carry 1.85% < benchmark 4.58% for 7 days  |      1756.6 |    1.0005   |         561599 | 1122.73     |
-
-## 7. Latest signals
-
-- Funding (Hyperliquid only), 3d avg: 8.94%; net carry, 7d avg: 4.50%; Aave, 7d avg: 2.97%; stETH discount: 0.06%
-- PT rule (not in the backtest): switch to PT only when its implied rate beats the floating yield by more than 30bps; otherwise keep the floating yield.
+| date                | action   | reason                                                |   eth_price |   steth_peg |   notional_usd |   cost_usd |
+|:--------------------|:---------|:------------------------------------------------------|------------:|------------:|---------------:|-----------:|
+| 2024-11-25 00:00:00 | ENTER    | initial entry                                         |      3417.9 |    0.999077 |         563783 |   1127.57  |
+| 2024-12-29 00:00:00 | EXIT     | rule 1: net carry 7.59% < benchmark 10.02% for 7 days |      3356.7 |    0.999726 |         555558 |   1110.93  |
+| 2025-01-22 00:00:00 | ENTER    | rule 4: net carry 12.04% > benchmark + 1% for 3 days  |      3240.7 |    0.997051 |         577494 |   1154.99  |
+| 2025-02-02 00:00:00 | EXIT     | rule 1: net carry 4.61% < benchmark 6.30% for 7 days  |      2870.2 |    0.999795 |         513337 |   1026.32  |
+| 2025-02-07 00:00:00 | ENTER    | rule 4: net carry 6.54% > benchmark + 1% for 3 days   |      2621.6 |    0.999037 |         578557 |   1157.11  |
+| 2025-03-04 00:00:00 | EXIT     | rule 1: net carry 1.73% < benchmark 3.78% for 7 days  |      2170.4 |    1.0005   |         480665 |    960.962 |
+| 2025-03-26 00:00:00 | ENTER    | rule 4: net carry 5.30% > benchmark + 1% for 3 days   |      2008.4 |    1.00008  |         580511 |   1161.02  |
+| 2025-04-05 00:00:00 | EXIT     | rule 2: 3d avg funding -7.6% < -5%                    |      1805.2 |    0.998782 |         521503 |   1043.24  |
+| 2025-05-10 00:00:00 | ENTER    | rule 4: net carry 8.84% > benchmark + 1% for 3 days   |      2585.7 |    0.997443 |         580581 |   1161.16  |
+| 2025-06-26 00:00:00 | EXIT     | rule 1: net carry 0.25% < benchmark 3.71% for 7 days  |      2414.3 |    0.999417 |         545134 |   1088.62  |
+| 2025-07-06 00:00:00 | ENTER    | rule 4: net carry 5.55% > benchmark + 1% for 3 days   |      2570.3 |    0.999722 |         585866 |   1171.73  |
+| 2025-10-11 00:00:00 | EXIT     | rule 2: 3d avg funding -6.5% < -5%                    |      3744.5 |    0.999678 |         627797 |   1255.31  |
+| 2025-10-26 00:00:00 | ENTER    | rule 4: net carry 5.74% > benchmark + 1% for 3 days   |      4160.4 |    0.999698 |         603280 |   1206.56  |
+| 2026-01-31 00:00:00 | EXIT     | rule 1: net carry 3.42% < benchmark 4.10% for 7 days  |      2449.5 |    0.99974  |         357622 |    715.314 |
+| 2026-02-16 00:00:00 | ENTER    | rule 4: net carry 3.87% > benchmark + 1% for 3 days   |      1997.5 |    0.999731 |         610188 |   1220.38  |
+| 2026-03-08 00:00:00 | EXIT     | rule 2: 3d avg funding -5.2% < -5%                    |      1935.9 |    0.999805 |         592179 |   1183.71  |
+| 2026-04-11 00:00:00 | ENTER    | rule 4: net carry 4.84% > benchmark + 1% for 3 days   |      2284   |    1.0003   |         611387 |   1222.77  |
+| 2026-04-16 00:00:00 | EXIT     | rule 2: 3d avg funding -12.1% < -5%                   |      2347.4 |    1.00004  |         628401 |   1256.57  |
+| 2026-05-09 00:00:00 | ENTER    | rule 4: net carry 5.17% > benchmark + 1% for 3 days   |      2326   |    0.999612 |         612127 |   1224.25  |
+| 2026-06-26 00:00:00 | EXIT     | rule 2: 3d avg funding -6.5% < -5%                    |      1577.6 |    0.999954 |         416642 |    832.757 |
+| 2026-07-07 00:00:00 | ENTER    | rule 4: net carry 6.72% > benchmark + 1% for 3 days   |      1772   |    1.00012  |         614818 |   1229.64  |
+| 2026-11-19 00:00:00 | EXIT     | rule 1: net carry 1.85% < benchmark 4.58% for 7 days  |      1756.6 |    1.0005   |         561599 |   1122.73  |
