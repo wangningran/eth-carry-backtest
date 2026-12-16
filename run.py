@@ -53,7 +53,7 @@ def scale_tables(dh, base, warm, start):
     """Median measured cost per leg at each capital size, and the backtest re-run with those costs."""
     files = sorted(glob.glob(str(HERE / "liquidity" / "snapshot_*.json")))
     if not files:
-        return None, None
+        return None, None, None
     snaps = [json.load(open(f)) for f in files]
     rows = pd.DataFrame([dict(s, utc=snap["utc"]) for snap in snaps for s in snap["sizes"]])
     med = rows.groupby("capital_usd").median(numeric_only=True)
@@ -68,20 +68,56 @@ def scale_tables(dh, base, warm, start):
     })
     costs.index = [f"${c / 1e6:.0f}M capital" for c in costs.index]
     costs.index.name = f"{len(snaps)} snapshots, {snaps[0]['utc'][:16]} → {snaps[-1]['utc'][:16]} UTC"
-    res = []
+    # Cost relative to the marked price. The engine marks stETH at the day's discount, so the measured
+    # cost vs par must have the discount taken out, or it is counted twice. Discount = 1-stETH sale less ~1bp fee.
+    disc = (pd.Series([s["steth_sell_1_unit_bps"] for s in snaps]).median() - 1.0) / 1e4
+    res, exits = [], None
     daily, _ = engine.run(dh, base, warmup=warm)
-    res.append(report.metrics("$1M as modeled (10bps flat, DEX exits)", daily, dh, base, start))
+    res.append(report.metrics("$1M as modeled (10bps flat per leg)", daily, dh, base, start))
     for cap, m in med.iterrows():
+        k = f"{cap / 1e6:.0f}M"
         perp = (max(m["perp_open_bps"], m["perp_close_bps"]) + HL_TAKER_FEE_BPS) / 1e4
-        for via_queue in (False, True):
-            cfg = base.with_(initial_capital=cap, perp_fee=perp, steth_entry_fee=0.0,
-                             steth_exit_fee=m["steth_sell_aggregator_bps"] / 1e4, exit_via_queue=via_queue)
-            daily, _ = engine.run(dh, cfg, warmup=warm)
-            label = f"${cap / 1e6:.0f}M, measured costs, {'all exits via Lido queue' if via_queue else 'DEX exits'}"
-            res.append(report.metrics(label, daily, dh, cfg, start))
+        f_in = max(disc - m["steth_buy_vs_mint_bps"] / 1e4, 0.0)       # DEX buy vs the marked (discounted) price
+        f_out = max(m["steth_sell_aggregator_bps"] / 1e4 - disc, 0.0)  # DEX sell vs the marked price
+        live = base.with_(initial_capital=cap, perp_fee=perp, steth_entry_fee=f_in, steth_exit_fee=f_out)
+        runs = [(f"${k}: live costs (15 Dec), DEX exits", dh, live)]
+        col = f"sell_vs_par_{k}"
+        if col in dh:
+            dd = dh.assign(steth_sell_vs_par=dh[col])
+            runs += [(f"${k}: daily rebuilt costs, DEX exits", dd, live),
+                     (f"${k}: daily rebuilt costs, rule-1 exits via cheaper route", dd, live.with_(exit_cheaper=True)),
+                     (f"${k}: daily rebuilt costs, all exits via Lido queue", dd, live.with_(exit_via_queue=True)),]
+            if k == "10M":  # stress tests: every DEX exit pays a stress-day cost from the rebuild
+                typical = dh.loc[dh["queue_wait_days"] > 10, col].median()  # days the Lido queue took over 10 days
+                for lab, v in (("typical stress-day cost", typical), ("worst-day cost", dh[col].max())):
+                    runs.append((f"${k}: every DEX exit at the {lab} ({v * 1e4:.0f}bps vs par)",
+                                 dh.assign(steth_sell_vs_par=v), live))
+        else:
+            runs += [(f"${k}: live costs, all exits via Lido queue", dh, live.with_(exit_via_queue=True))]
+        for label, d, cfg in runs:
+            daily, trades = engine.run(d, cfg, warmup=warm)
+            res.append(report.metrics(label, daily, d, cfg, start))
+            if k == "10M" and label.endswith("daily rebuilt costs, DEX exits"):
+                exits = exit_cost_table(trades, d)
     res = pd.DataFrame(res).set_index("Scenario")[["Ann. return", "Max drawdown", "Time in market",
                                                    "Exits (count)", "Fees / capital", "Funding / capital"]]
-    return costs, res
+    return costs, res, exits
+
+
+def exit_cost_table(trades, d):
+    """Each DEX exit at $10M: the rebuilt cost that day vs par, and how it ranks among all days."""
+    t = trades[trades["action"] == "EXIT"].copy()
+    t["date"] = pd.to_datetime(t["date"])
+    sv = d["steth_sell_vs_par"] * 1e4
+    rows = []
+    for _, r in t.iterrows():
+        c = sv.get(r["date"].normalize())
+        rows.append({"Exit date": r["date"].date(), "Rule": r["reason"].split(":")[0],
+                     "DEX cost vs par (bps)": round(c, 1) if pd.notna(c) else None,
+                     "Costlier than % of days": f"{(sv < c).mean():.0%}" if pd.notna(c) else ""})
+    out = pd.DataFrame(rows).set_index("Exit date")
+    out.attrs["median_all_days"] = sv.median()
+    return out
 
 
 def main():
@@ -95,6 +131,7 @@ def main():
     df = data.synthetic(a.days + 30) if a.synthetic else data.load_all(a.days, HERE / "data", a.refresh)
     if not a.synthetic:
         df = data.attach_queue_history(df, HERE / "liquidity" / "lido_queue_history.csv")
+        df = data.attach_exit_costs(df, HERE / "liquidity" / "aggregator_history.csv")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -196,7 +233,7 @@ def main():
     stress = report.stress_table(base)
 
     # ---------- 5b. Scale: re-run with execution costs measured live (liquidity/measure.py) ----------
-    scale_costs, scale_res = scale_tables(dh, base, warm, start)
+    scale_costs, scale_res, scale_exits = scale_tables(dh, base, warm, start)
 
     # ---------- 6. Today: chosen strategy run to the latest data ----------
     live, live_trades = engine.run(df, base, warmup=warm)
@@ -232,8 +269,12 @@ def main():
         "\n## 5. Cost and yield assumptions (chosen strategy)\n", report.to_md(report.fmt(other)),
         "\n## 5b. Scale: execution costs measured live (bps per side, median of snapshots)\n",
         report.to_md(scale_costs) if scale_costs is not None else "(no liquidity snapshots)",
-        "\nBacktest re-run with those costs (history window):\n",
+        "\nBacktest re-run with measured costs (history window). Live = the 15 Dec snapshots for every day; "
+        "daily rebuilt = the stETH exit cost on each day from liquidity/aggregator_history.py (perp and entry stay live):\n",
         report.to_md(report.fmt(scale_res)) if scale_res is not None else "",
+        "\nDEX exits at $10M with daily rebuilt costs "
+        + (f"(median day: {scale_exits.attrs['median_all_days']:.1f}bps vs par):\n" if scale_exits is not None else ":\n"),
+        report.to_md(scale_exits) if scale_exits is not None else "",
         "\n## 6. Funding: Binance vs Hyperliquid (annualized)\n", report.to_md(report.fmt(fstats)),
         "\n## 7. Quarterly market regimes\n", report.to_md(report.fmt(qtab)),
         f"\n## 8. Leverage / buffer sensitivity ({venue}, with rules)\n", report.to_md(report.fmt(lev_buf)),

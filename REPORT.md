@@ -4,7 +4,7 @@
 
 ## 1. Summary
 
-**Today (2026-12-14) the rules say: hold the open position, but put no new money in.** Net carry is 3.54% a year against 3.24% on Aave, a margin of about 0.3 points; the position re-entered on 2026-12-02. The Lido withdrawal queue is 308,000 stETH (319,000 on 15 December), above the 300,000 limit added to rule 3 in this version, so new entries and additions are paused. Holding and adding are separate decisions: a long queue means a depeg exit would wait about 10 days, which the 25% buffer covers for the position we have, but it is no time to grow it.
+**Today (2026-12-14) the rules say: hold the open position, but put no new money in.** Net carry is 3.54% a year against 3.24% on Aave, a margin of about 0.3 points; the position re-entered on 2026-12-02. The Lido withdrawal queue was 308,000 stETH on 14 December (319,000 on 15 December), above the 300,000 limit added to rule 3 in this version, so new entries and additions are paused. Holding and adding are separate decisions: a long queue means a depeg exit would wait about 10 days, which the 25% buffer covers for the position we have, but it is no time to grow it.
 
 **Over two years, the strategy matched sUSDe and beat Aave by about 1.5 points.** Long stETH / short ETH perp on Hyperliquid, at 3x leverage with a 25% buffer, returned 5.80% a year after fees. Aave v3 USDC returned 4.30% and sUSDe, held at its real price, 5.83%.
 
@@ -14,7 +14,7 @@
 
 **The backtest understates risk.** The −0.35% drawdown comes from a sample with no exchange failure and no stETH depeg: the largest stETH discount was 0.63%. A Hyperliquid failure would cost about 19% of capital (section 8).
 
-**At $10M it still works; the stETH exit, not open interest, limits size.** Measured costs leave the return unchanged at $10M (5.90%), it slips at $20M, and selling $28M of stETH on DEXs costs 89bps. The Lido queue, the fallback for depegs, is slowest exactly when the discount is widest (11 days vs 2), so the 25% buffer must carry the short through it. Across all DEX routes, selling $10M of stETH cost 4bps on a median day, 23bps on a typical stress day (mostly the discount), and 104bps on the worst day, 21 April 2026 (section 10).
+**At $10M it still works; the stETH exit, not open interest, limits size, and the limit is about $20M.** Across all DEX routes, selling $10M of stETH cost 4bps on a median day, 23bps on a typical stress day (mostly the discount), and 104bps on the worst day, 21 April 2026. With each exit paying its own day's rebuilt cost, $10M returns 6.20%: the 11 exits all fell on ordinary days. Had every exit paid the worst day's cost, it would be 3.28%. The Lido queue, the fallback for depegs, is slowest exactly when the discount is widest (11 days vs 2), so the 25% buffer must carry the short through it (section 10).
 
 **Why run it ourselves instead of buying sUSDe:** the return is about the same. Running it ourselves gives explicit exit rules, no dependence on a single issuer, no 7-day unstaking cooldown, and full visibility of positions. The costs are operations and fees: at 20bps per leg instead of 10bps, the return falls to 3.56%, below Aave.
 
@@ -30,8 +30,8 @@
 
 - **No exit rule is close to firing.** Funding is well above the −5% stop, and stETH is at par.
 - **But net carry is falling toward Aave.** If it stays below Aave for 7 days, rule 1 closes the trade. A fresh entry today would not qualify: it needs 4.24% for 3 days.
-- **The Lido queue pauses new money.** 308,000 stETH are queued (Lido estimates about 10.6 days), above the 300,000 limit in rule 3. The open position is held; no new entries or additions until the queue falls below the limit.
-- **What I would run today:** keep the position at its current size, check rule 1 and the queue daily, and expect an exit if Hyperliquid funding stays near 5%.
+- **The Lido queue pauses new money.** 308,000 stETH were queued on 14 December (319,000 on 15 December) (Lido estimates about 10.6 days), above the 300,000 limit in rule 3. The open position is held; no new entries or additions until the queue falls below the limit.
+- **What I would run today:** keep the position at its current size, check rule 1 and the queue daily, and expect an exit if Hyperliquid funding stays near 5%: at that level net carry stays below Aave, so rule 1 fires after 7 days. (Rule 2, the funding stop, only fires below −5%.)
 
 ## 3. Strategy
 
@@ -127,7 +127,7 @@ Several choices in this report (venue, rebalance threshold) were made after seei
 
 **2. The exit rules add a little, mainly through the funding stop.** Of the 11 exits, 6 came from rule 1 and 5 from rule 2; the largest stop was on 2026-04-16, at −12.1% 3-day funding. The median holding period was 34 days, but 3 of the 11 round trips lasted under 15 days, at about $2,200 in fees each. On Binance, where carry sat close to the Aave hurdle, the rules flipped in and out too often (5 of 10 round trips under 15 days) and earned nothing net of fees.
 
-**3. The depeg rule never triggered.** The largest stETH discount was 0.63% (April 2026), below the 1% exit line.
+**3. The exit part of the depeg rule never triggered.** The largest stETH discount was 0.63% (19–21 April 2026), below the 1% exit line. It did cross the 0.5% no-entry line, but the position had already exited on 16 April and carry was below the re-entry hurdle, so the block did not change any trade.
 
 **4. 3x is the right leverage.** 3x had no liquidations. 5x showed higher returns but was liquidated 2–3 times over the full period, and the 5x configuration picked in-sample was liquidated twice out of sample.
 
@@ -185,23 +185,7 @@ Where each number comes from:
 - **stETH out:** KyberSwap's aggregated stETH → ETH quote, and the main Curve stETH/ETH pool alone (`get_dy` read on-chain), both against par. A 1-stETH sale already costs about 13bps, which is the market discount plus fees; everything above that is size.
 - **Lido queue:** queue size and buffered ETH read from the WithdrawalQueue and stETH contracts; the expected wait from Lido's own withdrawal-time API; two years of daily queue history rebuilt from archive-node reads of the queue's last requested and last finalized request ids (`liquidity/lido_queue_history.py`).
 
-**What stops it growing is the stETH exit, not open interest.** At $10M the short is 0.5% of Hyperliquid's $1.09B ETH open interest and costs 8–10bps a side. Hyperliquid's margin tier only drops from 25x to 15x above $100M of notional, far beyond this size. The stETH sale is the constraint. The main Curve pool holds about 11,200 ETH against 25,900 stETH, so it is already skewed towards sellers: buying stETH is cheaper than minting it, and selling it costs a discount before size is even counted. Aggregated DEX liquidity takes a $5.6M sale for about 16bps, $11M for 19bps, and $28M for 89bps; on Curve alone $28M would drain the pool. Re-running the backtest with these costs:
-
-| Scenario                                       | Ann. return   | Max drawdown   | Time in market   |   Exits (count) | Fees / capital   | Funding / capital   |
-|:-----------------------------------------------|:--------------|:---------------|:-----------------|----------------:|:-----------------|:--------------------|
-| $1M as modeled (10bps flat, DEX exits)         | 5.80%         | -0.35%         | 71.88%           |              11 | -2.42%           | 9.55%               |
-| $1M, measured costs, DEX exits                 | 6.20%         | -0.35%         | 71.88%           |              11 | -1.63%           | 9.59%               |
-| $1M, measured costs, all exits via Lido queue  | 6.18%         | -0.35%         | 77.72%           |              11 | -1.22%           | 9.59%               |
-| $10M, measured costs, DEX exits                | 5.90%         | -0.35%         | 71.88%           |              11 | -2.21%           | 9.56%               |
-| $10M, measured costs, all exits via Lido queue | 5.87%         | -0.35%         | 77.72%           |              11 | -1.84%           | 9.56%               |
-| $20M, measured costs, DEX exits                | 5.41%         | -0.38%         | 71.88%           |              11 | -3.19%           | 9.52%               |
-| $20M, measured costs, all exits via Lido queue | 5.25%         | -0.43%         | 77.72%           |              11 | -3.08%           | 9.51%               |
-| $50M, measured costs, DEX exits                | 2.64%         | -1.55%         | 71.88%           |              11 | -8.63%           | 9.27%               |
-| $50M, measured costs, all exits via Lido queue | 4.11%         | -0.80%         | 77.72%           |              11 | -5.34%           | 9.42%               |
-
-**Why $1M now shows 6.20% instead of 5.80%.** Sections 5–9 assume a flat 10bps per leg. Measured at $1M, the perp costs 5–7bps a side and buying stETH on a DEX is about 11bps *cheaper* than minting, so real costs at that size are lower than assumed. The 5.80% is kept everywhere else as the conservative, comparable number; 6.20% is what the measured costs give.
-
-At $10M the return is about the same as modeled (5.90% vs 5.80%). It starts to fall at $20M, and at $50M selling stETH on DEXs halves it. Exiting through the Lido queue instead keeps $50M at about 4.1%, but then every exit waits for the queue. **The practical limit for this design is about $20–30M of capital.** Beyond that, exits have to go through Lido, and the trade becomes a bet on the queue.
+**What stops it growing is the stETH exit, not open interest.** At $10M the short is 0.5% of Hyperliquid's $1.09B ETH open interest and costs 8–10bps a side. Hyperliquid's margin tier only drops from 25x to 15x above $100M of notional, far beyond this size. The stETH sale is the constraint. The main Curve pool holds about 11,200 ETH against 25,900 stETH, so it is already skewed towards sellers: buying stETH is cheaper than minting it, and selling it costs a discount before size is even counted. Aggregated DEX liquidity takes a $5.6M sale for about 16bps, $11M for 19bps, and $28M for 89bps; on Curve alone $28M would drain the pool. The practical limit is about $20M of capital: above it, a sale on the worst stress day costs well over 1% even across all routes (138bps at $20M on 21 April 2026), and on Curve alone it can drain the pool.
 
 **Normal days vs stress days.** KyberSwap and order books only quote the present, but every pool on KyberSwap's stETH route is on-chain, so its past state can be read from an archive node. At one block a day for two years (same blocks as the queue history), I quoted each pool and split the sale across them the way an aggregator does, in $470k slices, each to the pool paying most for it (`liquidity/aggregator_history.py`). The pools: Curve stETH/ETH and stETH-ng; wstETH on Fluid, Uniswap v3 and Balancer (which held 3,000–9,000 wstETH until its November 2025 exploit); and stETH → weETH through ether.fi's deposit contract, within its cap, then weETH on Fluid and Uniswap v3. Fluid is quoted with a simulated real swap, because its estimate mode ignores the pool's withdrawal limit. Checked against KyberSwap at the same block, the rebuild was within 0.2bps at $1M and 1.6–4bps higher at $10–20M, so it slightly overstates costs. Costs are in bps against par; "small sale" is the first $140k, which is close to the market discount alone.
 
@@ -220,6 +204,53 @@ At $10M the return is about the same as modeled (5.90% vs 5.80%). It starts to f
 - **Last week was a small version of this.** From 3 to 7 December the Curve pool's ETH fell from 17,900 to 6,900, the discount reached 0.44%, just under the 0.5% no-entry line, and selling $20M would have cost 83bps across all routes. The position entered on 2 December was held through it; no rule fired.
 - **The exits fail together.** The Curve pool's stETH share is 0.77 correlated with the Lido queue wait. When selling on DEXs is most expensive, the queue is slowest. That is why rule 3 exits through the queue, and why the buffer has to carry the short through the wait.
 
+**Re-running the backtest with measured costs.** Each exit now pays the stETH sale cost rebuilt for that exact day; the perp and the stETH purchase use the live 15 December costs, as they have no history. Two corrections against the previous version of this section, both of which raise the measured-cost returns: the DEX cost is measured against par and already contains the market discount, which the backtest also takes by marking stETH at the discount, so earlier runs counted the discount twice on every exit; and the stETH purchase is now charged against the market price (about 3bps at $10M) instead of zero.
+
+| Scenario                                                           | Ann. return   | Max drawdown   | Time in market   |   Exits (count) | Fees / capital   | Funding / capital   |
+|:-------------------------------------------------------------------|:--------------|:---------------|:-----------------|----------------:|:-----------------|:--------------------|
+| $1M as modeled (10bps flat per leg)                                | 5.80%         | -0.35%         | 71.88%           |              11 | -2.42%           | 9.55%               |
+| $1M: live costs (15 Dec), DEX exits                                | 6.54%         | -0.35%         | 71.88%           |              11 | -0.94%           | 9.62%               |
+| $1M: daily rebuilt costs, DEX exits                                | 6.48%         | -0.35%         | 71.88%           |              11 | -1.05%           | 9.61%               |
+| $1M: daily rebuilt costs, rule-1 exits via cheaper route           | 6.47%         | -0.35%         | 72.42%           |              11 | -1.02%           | 9.61%               |
+| $1M: daily rebuilt costs, all exits via Lido queue                 | 6.17%         | -0.35%         | 77.72%           |              11 | -1.23%           | 9.59%               |
+| $10M: live costs (15 Dec), DEX exits                               | 6.20%         | -0.35%         | 71.88%           |              11 | -1.63%           | 9.59%               |
+| $10M: daily rebuilt costs, DEX exits                               | 6.20%         | -0.35%         | 71.88%           |              11 | -1.61%           | 9.59%               |
+| $10M: daily rebuilt costs, rule-1 exits via cheaper route          | 6.18%         | -0.35%         | 72.42%           |              11 | -1.59%           | 9.59%               |
+| $10M: daily rebuilt costs, all exits via Lido queue                | 5.81%         | -0.35%         | 77.72%           |              11 | -1.95%           | 9.56%               |
+| $10M: every DEX exit at the typical stress-day cost (23bps vs par) | 5.71%         | -0.35%         | 71.88%           |              11 | -2.60%           | 9.55%               |
+| $10M: every DEX exit at the worst-day cost (104bps vs par)         | 3.28%         | -1.31%         | 71.88%           |              11 | -7.38%           | 9.33%               |
+| $20M: live costs (15 Dec), DEX exits                               | 5.68%         | -0.35%         | 71.88%           |              11 | -2.65%           | 9.54%               |
+| $20M: daily rebuilt costs, DEX exits                               | 5.75%         | -0.35%         | 71.88%           |              11 | -2.52%           | 9.55%               |
+| $20M: daily rebuilt costs, rule-1 exits via cheaper route          | 5.75%         | -0.35%         | 71.88%           |              11 | -2.52%           | 9.55%               |
+| $20M: daily rebuilt costs, all exits via Lido queue                | 5.18%         | -0.45%         | 77.72%           |              11 | -3.21%           | 9.51%               |
+| $50M: live costs (15 Dec), DEX exits                               | 2.87%         | -1.43%         | 71.88%           |              11 | -8.19%           | 9.30%               |
+| $50M: live costs, all exits via Lido queue                         | 4.00%         | -0.85%         | 77.72%           |              11 | -5.56%           | 9.41%               |
+
+**Did the exits land on stress days? No.** At $10M, with each exit paying that day's rebuilt cost:
+
+| Exit date   | Rule   |   DEX cost vs par (bps) | Costlier than % of days   |
+|:------------|:-------|------------------------:|:--------------------------|
+| 2024-12-29  | rule 1 |                     5.3 | 56%                       |
+| 2025-02-02  | rule 1 |                     8.7 | 72%                       |
+| 2025-03-04  | rule 1 |                     9.6 | 77%                       |
+| 2025-04-05  | rule 2 |                     9.5 | 76%                       |
+| 2025-06-26  | rule 1 |                     4.2 | 49%                       |
+| 2025-10-11  | rule 2 |                     5.5 | 57%                       |
+| 2026-01-31  | rule 1 |                     7.4 | 66%                       |
+| 2026-03-08  | rule 2 |                     3.3 | 40%                       |
+| 2026-04-16  | rule 2 |                     2.7 | 29%                       |
+| 2026-06-26  | rule 2 |                     3.1 | 36%                       |
+| 2026-11-19  | rule 1 |                     4.6 | 52%                       |
+
+The 11 exits cost 2.7–9.6bps against par, against 4.4bps on a median day; none fell in the costliest 20% of days. Rules 1 and 2 react to funding and carry, and in this sample those did not turn at the same time as a stETH stress. The closest call was April 2026: rule 2 exited on 16 April at 2.7bps; three days later the same sale cost 66bps, and on 21 April 104bps. So the honest answer at $10M has two parts:
+
+- **On the sample as it happened: 6.20% a year**, the same as with the 15 December costs, because the exits were on ordinary days.
+- **If the exits had coincided with stress:** 5.71% if every exit paid the typical stress-day cost (23bps), and 3.28% if every exit paid the worst day's cost (104bps). A funding-driven exit that lands on a depeg day costs about 1% of the stETH leg; rule 3, which waits for the queue instead of selling, is what keeps a depeg exit from paying it.
+
+**Why $1M shows 6.54% instead of 5.80%.** Sections 5–9 assume a flat 10bps per leg on every trade. Measured at $1M, the perp costs 5–7bps a side and stETH costs about 1bp to buy or sell beyond the market discount, so 10bps per leg overstates costs at that size. 5.80% stays the conservative, comparable number in the rest of the report.
+
+At $10M the return is about the same as at $1M with flat costs. It falls at $20M (5.75%), and at $50M selling stETH on DEXs halves it (2.87%). Exiting everything through the Lido queue does not help at $10–20M: the wait and the ETH sale cost more than a DEX sale on an ordinary day. It only helps at $50M (4.00%), where DEX sales are expensive every day.
+
 **Does a $5.6M short push funding down?** Not measurably. Hyperliquid's funding comes from the gap between the perp's impact price, measured on a small fixed order size, and the spot oracle. A resting short changes that gap only by adding to the shorts already arbitraging it; the market impact of opening it, 5–6bps, lasts minutes. As a rough upper bound, if funding fell in proportion to our share of open interest (0.5%), the cost would be about 0.04 points a year on 8.5% funding. That is an estimate, not a measurement. At $50M (2.6% of open interest) it is still small, and the stETH exit binds long before it.
 
 **The Lido queue this week, and whether rule 3 still holds.** Rule 3 sends stETH to the Lido queue when the discount passes 1%, and keeps the short open until the ETH arrives. The report assumed about 5 days.
@@ -232,9 +263,9 @@ So the 5-day assumption is wrong in exactly the case rule 3 is for. **The rule s
 
 **Changes this leads to:**
 
-1. **Size against the stETH exit, not against open interest.** Keep capital at or below about $20M unless exits go through the Lido queue.
+1. **Size against the stETH exit, not against open interest.** Keep capital at or below about $20M.
 2. **Size the buffer against the queue, not the price move.** The buffer must cover the largest ETH rise over the longest plausible queue wait (16 days in this sample), because during that wait stETH cannot be sold.
-3. **Enter through DEXs (cheaper than minting); exit through the queue when the discount is small and there is no hurry; sell on DEXs only for a slice of the position that liquidity can take.**
+3. **Route by situation.** Enter through DEXs, which are cheaper than minting. In a depeg (rule 3), exit through the Lido queue and do not sell into the discount. In an ordinary exit (rules 1 and 2), sell on DEXs when the cost is near a normal day's; when it is not and the exit is not urgent (rule 1), compare the DEX cost with the queue wait plus selling the ETH, and take the cheaper. Rule 2 exits sell at once, because negative funding makes waiting expensive.
 4. **Treat the queue as a signal (now part of rule 3).** A queue above 300,000 stETH, as this week, means a depeg exit would wait about 10 days, so new entries and additions pause until it falls. In the backtest the limit never blocked an entry: in April–May 2026, when the queue was long, carry was already below the re-entry hurdle. It is a guard for the next stress, not a source of return.
 
 **How I came to know this.** I started from the same view the AI tools give: the risk at size is open interest, so stay small against it. The backtest could not test that, because it assumed a cost per leg and a 5-day queue. So I measured the inputs instead of assuming them, and two things came out that the open-interest view misses. First, the perp leg is the easy one; the stETH exit is the limit, because the Curve pool is already 70% stETH and the cost of selling grows fast with size. Second, the Lido queue, the fallback when DEX liquidity is gone, gets longest exactly when the discount widens, because both have the same cause. Neither shows up in prices or funding data. They came from the live Hyperliquid order book, on-chain DEX quotes, Lido's contracts and withdrawal-time API, and two years of daily archive-node reads of the queue and of every pool on the stETH exit route.

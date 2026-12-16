@@ -306,6 +306,20 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def attach_exit_costs(df: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """Add the rebuilt daily cost of selling the stETH leg on all DEX routes, against par
+    (liquidity/aggregator_history.py), as `sell_vs_par_<size>` fractions for $1M, $10M and $20M of capital."""
+    if not path.exists():
+        return df
+    a = pd.read_csv(path, parse_dates=["time"])
+    a["date"] = a["time"].dt.normalize()
+    a = a.groupby("date").last()
+    df = df.copy()
+    for k in ("1M", "10M", "20M"):
+        df[f"sell_vs_par_{k}"] = (a[f"agg_{k}_bps"] / 1e4).reindex(df.index)
+    return df
+
+
 def attach_queue_history(df: pd.DataFrame, path: Path) -> pd.DataFrame:
     """Add the measured Lido withdrawal wait (liquidity/lido_queue_history.py) as `queue_wait_days`.
     Days after the last fully observed request keep NaN; the engine then uses the fixed assumption."""

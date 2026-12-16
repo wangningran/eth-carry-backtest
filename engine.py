@@ -100,6 +100,13 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
     f_perp = fee if cfg.perp_fee is None else cfg.perp_fee
     f_in = fee if cfg.steth_entry_fee is None else cfg.steth_entry_fee
     f_out = fee if cfg.steth_exit_fee is None else cfg.steth_exit_fee
+    # stETH sale cost per day, relative to the marked price P*peg: from the on-chain rebuild (cost vs par minus
+    # the day's discount, which the mark already contains) if the data has it, else the fixed fee
+    if "steth_sell_vs_par" in df.columns:
+        sv = df["steth_sell_vs_par"].to_numpy()
+        f_out_day = np.where(np.isnan(sv), f_out, np.maximum(sv - (1 - peg), 0.0))
+    else:
+        f_out_day = np.full(len(df), f_out)
     # Lido queue wait per day: measured history if the data has it, else the fixed assumption
     qwait = (np.ceil(df["queue_wait_days"].fillna(cfg.withdraw_queue_days)).astype(int).to_numpy()
              if "queue_wait_days" in df.columns else np.full(len(df), cfg.withdraw_queue_days))
@@ -125,7 +132,7 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
 
     def close_all(i, reason, steth_px, sell_fee=None):
         proceeds = b.steth * steth_px
-        cost = (f_out if sell_fee is None else sell_fee) * proceeds + f_perp * b.short * P[i]
+        cost = (f_out_day[i] if sell_fee is None else sell_fee) * proceeds + f_perp * b.short * P[i]
         b.cash = proceeds + b.margin + b.buffer - cost
         log(i, "EXIT", reason, proceeds, cost)
         b.steth = b.short = b.margin = b.buffer = b.queue = 0.0
@@ -138,7 +145,7 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
         if cfg.resize_on_rebalance:
             E = b.steth * px + b.margin + b.buffer
             q = E * nf / px
-            cost = (f_in if q > b.steth else f_out) * abs(q - b.steth) * px + f_perp * abs(q - b.short) * P[i]
+            cost = (f_in if q > b.steth else f_out_day[i]) * abs(q - b.steth) * px + f_perp * abs(q - b.short) * P[i]
             b.steth = b.short = q
             b.margin = q * P[i] / L
             b.buffer = E - q * px - b.margin - cost
@@ -152,9 +159,10 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
                 b.buffer -= need
                 b.margin += need
             else:                                  # buffer short: forced to sell some stETH and cut the short by the same amount
-                x = (b.short * P[i] / L - b.margin - b.buffer) / (px * (1 - f_out) + P[i] / L - f_perp * P[i])
+                fo = f_out_day[i]
+                x = (b.short * P[i] / L - b.margin - b.buffer) / (px * (1 - fo) + P[i] / L - f_perp * P[i])
                 x = min(max(x, 0.0), b.steth)
-                c2 = f_out * x * px + f_perp * x * P[i]
+                c2 = fo * x * px + f_perp * x * P[i]
                 pool = b.margin + b.buffer + x * px - c2   # margin + buffer + stETH sale proceeds
                 b.steth -= x
                 b.short -= x
@@ -218,7 +226,11 @@ def run(df: pd.DataFrame, cfg: Config, warmup: int | None = None) -> tuple[pd.Da
                 action = "QUEUE"
             elif cfg.apply_rules and (sig["exit_r2"].iat[i] or sig["exit_r1"].iat[i]):
                 reason = r2 if sig["exit_r2"].iat[i] else r1
-                if cfg.exit_via_queue:
+                # queue cost: staking forgone during the wait plus selling the ETH when it arrives (the short stays
+                # on meanwhile; its funding is ignored). DEX cost: today's stETH sale.
+                queue_cost = qwait[i] / 365 * st_apy[i] + f_perp
+                cheaper_queue = cfg.exit_cheaper and not sig["exit_r2"].iat[i] and queue_cost < f_out_day[i]
+                if cfg.exit_via_queue or cheaper_queue:
                     start_queue(i, reason)
                     action = "QUEUE"
                 else:

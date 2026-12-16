@@ -35,6 +35,7 @@ class Config:
     withdraw_queue_days: int = 5     # Lido queue wait (the short stays open as a hedge meanwhile)
     exit_via_queue: bool = False     # True: rules 1-2 also exit through the Lido queue (no DEX sale of stETH);
                                      # the short stays on until the ETH arrives
+    exit_cheaper: bool = False       # rule 1 exits take the cheaper of DEX sale and Lido queue; rule 2 sells now, rule 3 queues
     reentry_spread: float = 0.01     # rule 4: net carry > benchmark + 1%
     reentry_persist_days: int = 3    # rule 4: for 3 days
 

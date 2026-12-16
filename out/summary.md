@@ -89,19 +89,43 @@ Benchmarks over the test window:
 | $20M capital                                           |                  11.2 |                             1.03 |                          16.8 |                           10.5 |                            -8.8 |                               19   |                         52.3 |
 | $50M capital                                           |                  28.1 |                             2.58 |                          28.4 |                           24.3 |                            -7.6 |                               88.7 |                       4445.6 |
 
-Backtest re-run with those costs (history window):
+Backtest re-run with measured costs (history window). Live = the 15 Dec snapshots for every day; daily rebuilt = the stETH exit cost on each day from liquidity/aggregator_history.py (perp and entry stay live):
 
-| Scenario                                       | Ann. return   | Max drawdown   | Time in market   |   Exits (count) | Fees / capital   | Funding / capital   |
-|:-----------------------------------------------|:--------------|:---------------|:-----------------|----------------:|:-----------------|:--------------------|
-| $1M as modeled (10bps flat, DEX exits)         | 5.80%         | -0.35%         | 71.88%           |              11 | -2.42%           | 9.55%               |
-| $1M, measured costs, DEX exits                 | 6.20%         | -0.35%         | 71.88%           |              11 | -1.63%           | 9.59%               |
-| $1M, measured costs, all exits via Lido queue  | 6.18%         | -0.35%         | 77.72%           |              11 | -1.22%           | 9.59%               |
-| $10M, measured costs, DEX exits                | 5.90%         | -0.35%         | 71.88%           |              11 | -2.21%           | 9.56%               |
-| $10M, measured costs, all exits via Lido queue | 5.87%         | -0.35%         | 77.72%           |              11 | -1.84%           | 9.56%               |
-| $20M, measured costs, DEX exits                | 5.41%         | -0.38%         | 71.88%           |              11 | -3.19%           | 9.52%               |
-| $20M, measured costs, all exits via Lido queue | 5.25%         | -0.43%         | 77.72%           |              11 | -3.08%           | 9.51%               |
-| $50M, measured costs, DEX exits                | 2.64%         | -1.55%         | 71.88%           |              11 | -8.63%           | 9.27%               |
-| $50M, measured costs, all exits via Lido queue | 4.11%         | -0.80%         | 77.72%           |              11 | -5.34%           | 9.42%               |
+| Scenario                                                           | Ann. return   | Max drawdown   | Time in market   |   Exits (count) | Fees / capital   | Funding / capital   |
+|:-------------------------------------------------------------------|:--------------|:---------------|:-----------------|----------------:|:-----------------|:--------------------|
+| $1M as modeled (10bps flat per leg)                                | 5.80%         | -0.35%         | 71.88%           |              11 | -2.42%           | 9.55%               |
+| $1M: live costs (15 Dec), DEX exits                                | 6.54%         | -0.35%         | 71.88%           |              11 | -0.94%           | 9.62%               |
+| $1M: daily rebuilt costs, DEX exits                                | 6.48%         | -0.35%         | 71.88%           |              11 | -1.05%           | 9.61%               |
+| $1M: daily rebuilt costs, rule-1 exits via cheaper route           | 6.47%         | -0.35%         | 72.42%           |              11 | -1.02%           | 9.61%               |
+| $1M: daily rebuilt costs, all exits via Lido queue                 | 6.17%         | -0.35%         | 77.72%           |              11 | -1.23%           | 9.59%               |
+| $10M: live costs (15 Dec), DEX exits                               | 6.20%         | -0.35%         | 71.88%           |              11 | -1.63%           | 9.59%               |
+| $10M: daily rebuilt costs, DEX exits                               | 6.20%         | -0.35%         | 71.88%           |              11 | -1.61%           | 9.59%               |
+| $10M: daily rebuilt costs, rule-1 exits via cheaper route          | 6.18%         | -0.35%         | 72.42%           |              11 | -1.59%           | 9.59%               |
+| $10M: daily rebuilt costs, all exits via Lido queue                | 5.81%         | -0.35%         | 77.72%           |              11 | -1.95%           | 9.56%               |
+| $10M: every DEX exit at the typical stress-day cost (23bps vs par) | 5.71%         | -0.35%         | 71.88%           |              11 | -2.60%           | 9.55%               |
+| $10M: every DEX exit at the worst-day cost (104bps vs par)         | 3.28%         | -1.31%         | 71.88%           |              11 | -7.38%           | 9.33%               |
+| $20M: live costs (15 Dec), DEX exits                               | 5.68%         | -0.35%         | 71.88%           |              11 | -2.65%           | 9.54%               |
+| $20M: daily rebuilt costs, DEX exits                               | 5.75%         | -0.35%         | 71.88%           |              11 | -2.52%           | 9.55%               |
+| $20M: daily rebuilt costs, rule-1 exits via cheaper route          | 5.75%         | -0.35%         | 71.88%           |              11 | -2.52%           | 9.55%               |
+| $20M: daily rebuilt costs, all exits via Lido queue                | 5.18%         | -0.45%         | 77.72%           |              11 | -3.21%           | 9.51%               |
+| $50M: live costs (15 Dec), DEX exits                               | 2.87%         | -1.43%         | 71.88%           |              11 | -8.19%           | 9.30%               |
+| $50M: live costs, all exits via Lido queue                         | 4.00%         | -0.85%         | 77.72%           |              11 | -5.56%           | 9.41%               |
+
+DEX exits at $10M with daily rebuilt costs (median day: 4.4bps vs par):
+
+| Exit date   | Rule   |   DEX cost vs par (bps) | Costlier than % of days   |
+|:------------|:-------|------------------------:|:--------------------------|
+| 2024-12-29  | rule 1 |                     5.3 | 56%                       |
+| 2025-02-02  | rule 1 |                     8.7 | 72%                       |
+| 2025-03-04  | rule 1 |                     9.6 | 77%                       |
+| 2025-04-05  | rule 2 |                     9.5 | 76%                       |
+| 2025-06-26  | rule 1 |                     4.2 | 49%                       |
+| 2025-10-11  | rule 2 |                     5.5 | 57%                       |
+| 2026-01-31  | rule 1 |                     7.4 | 66%                       |
+| 2026-03-08  | rule 2 |                     3.3 | 40%                       |
+| 2026-04-16  | rule 2 |                     2.7 | 29%                       |
+| 2026-06-26  | rule 2 |                     3.1 | 36%                       |
+| 2026-11-19  | rule 1 |                     4.6 | 52%                       |
 
 ## 6. Funding: Binance vs Hyperliquid (annualized)
 
