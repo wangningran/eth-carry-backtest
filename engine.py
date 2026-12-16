@@ -46,6 +46,11 @@ def signals(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     s["exit_r2"] = s["funding_ma"] < cfg.funding_stop_ann
     s["exit_r3"] = s["discount"] > cfg.depeg_exit
     s["no_add"] = s["discount"] > cfg.depeg_no_add
+    s["queue_long"] = False
+    if cfg.queue_no_add_steth is not None and "queue_unfinalized_steth" in df:
+        s["queue_unfinalized_steth"] = df["queue_unfinalized_steth"].reindex(s.index)
+        s["queue_long"] = s["queue_unfinalized_steth"] > cfg.queue_no_add_steth
+        s["no_add"] = s["no_add"] | s["queue_long"]
     s["entry_ok"] = ((s["days_above"] >= cfg.reentry_persist_days) & ~s["no_add"]
                      & ~s["exit_r2"] & s["carry_ma"].notna())
     return s

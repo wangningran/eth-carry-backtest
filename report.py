@@ -184,5 +184,9 @@ def today_signal(live: pd.DataFrame, cfg: Config) -> dict:
         f"(re-entry needs > {hurdle:.2%} for {cfg.reentry_persist_days} days, currently {int(last['days_above'])}; "
         f"rule-1 exit needs < Aave for {cfg.exit_persist_days} days, currently {int(last['days_below'])}).",
         f"- stETH discount: {last['discount']:.2%} (no entry above {cfg.depeg_no_add:.1%}).",
+        (f"- Lido withdrawal queue: {last['queue_unfinalized_steth']:,.0f} stETH "
+         f"(no new entries above {cfg.queue_no_add_steth:,.0f}): "
+         + ("**new entries and additions are paused; an open position is held.**" if last["queue_long"] else "entries allowed."))
+        if cfg.queue_no_add_steth is not None and "queue_unfinalized_steth" in live and pd.notna(last.get("queue_unfinalized_steth")) else "",
     ]
     return {"verdict": verdict, "text": "\n".join(l for l in lines if l)}

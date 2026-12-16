@@ -8,6 +8,7 @@ History window: 2024-11-25 → 2026-11-30 (all venues compared on the same days)
 - Hyperliquid funding, 3-day average: 5.60% (stop below -5%).
 - Net carry, 7-day average: 3.54% vs Aave 3.24% (re-entry needs > 4.24% for 3 days, currently 0; rule-1 exit needs < Aave for 7 days, currently 0).
 - stETH discount: 0.03% (no entry above 0.5%).
+- Lido withdrawal queue: 307,963 stETH (no new entries above 300,000): **new entries and additions are paused; an open position is held.**
 
 
 |            | State   | Funding 3d avg   | Net carry 7d avg   | Aave 7d avg   |   Days above Aave+1% |   Days below Aave | stETH discount   |
@@ -75,7 +76,7 @@ Benchmarks over the test window:
 | Scenario                              | Ann. return Δ vs chosen   | Ann. return   | Max drawdown   |   Rebalances (count) |   Liquidations (count) |   Forced stETH sales ($) | Min margin ratio   | Fees / capital   |
 |:--------------------------------------|:--------------------------|:--------------|:---------------|---------------------:|-----------------------:|-------------------------:|:-------------------|:-----------------|
 | as chosen (buffer earns nothing)      | 0.00%                     | 5.80%         | -0.35%         |                   19 |                      0 |                  346,911 | 16.17%             | -2.42%           |
-| buffer kept in Aave while in position | 1.17%                     | 6.97%         | -0.35%         |                   23 |                      0 |                  423,746 | 16.58%             | -2.01%           |
+| buffer kept in Aave while in position | 1.15%                     | 6.95%         | -0.35%         |                   23 |                      0 |                  423,719 | 16.58%             | -2.02%           |
 | fees 5bps per leg                     | 0.81%                     | 6.61%         | -0.35%         |                   21 |                      0 |                  349,070 | 16.17%             | -1.22%           |
 | fees 20bps per leg                    | -2.24%                    | 3.56%         | -0.74%         |                   16 |                      0 |                  351,494 | 16.64%             | -6.72%           |
 
@@ -132,7 +133,7 @@ Backtest re-run with those costs (history window):
 | 2x / 25% buffer | 4.58%         | -0.31%         |                   15 |                      0 |                  205,980 | 31.20%             |
 | 3x / 15% buffer | 6.39%         | -0.37%         |                   20 |                      0 |                  586,129 | 16.58%             |
 | 3x / 25% buffer | 5.80%         | -0.35%         |                   19 |                      0 |                  346,911 | 16.17%             |
-| 5x / 15% buffer | 8.42%         | -1.34%         |                   20 |                      3 |                  459,133 | 4.93%              |
+| 5x / 15% buffer | 8.40%         | -1.34%         |                   20 |                      3 |                  459,133 | 4.93%              |
 | 5x / 25% buffer | 7.46%         | -1.18%         |                   18 |                      2 |                  316,562 | 4.93%              |
 
 ## 9. Rebalance threshold sensitivity (Hyperliquid only, with rules)

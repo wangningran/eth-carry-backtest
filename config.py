@@ -30,6 +30,7 @@ class Config:
     funding_stop_window: int = 3     # rule 2: 3-day average funding
     funding_stop_ann: float = -0.05  # rule 2: below -5% annualized
     depeg_no_add: float = 0.005      # rule 3: discount > 0.5% -> no new entries
+    queue_no_add_steth: float | None = 300_000  # rule 3: Lido queue above this -> no new entries (None = off)
     depeg_exit: float = 0.01         # rule 3: discount > 1% -> exit via the Lido withdrawal queue
     withdraw_queue_days: int = 5     # Lido queue wait (the short stays open as a hedge meanwhile)
     exit_via_queue: bool = False     # True: rules 1-2 also exit through the Lido queue (no DEX sale of stETH);
